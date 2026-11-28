@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GALLAYR SCHOOL — School Management ERP</title>
+  <link rel="icon" href="/logo-64.png" type="image/png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/supabase.js" defer></script>
+  <script src="/store.js" defer></script>
+  <script src="/taabuur.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body class="page results-page">
+  <main class="results-main">
+    <div class="results-column">
+      <img class="results-logo" src="/logo.png" alt="GALLAYR SCHOOL" width="56" height="56">
+      <h1>GALLAYR SCHOOL</h1>
+      <p class="tagline">Excellence in Education</p>
+      <p class="results-heading">Student Results Portal</p>
+
+      <section class="results-card">
+        <form data-results-form>
+          <label for="student-id">Enter Student ID</label>
+          <div class="results-row">
+            <input class="text-input" id="student-id" name="studentId" type="text" placeholder="e.g. STD0109" autocomplete="off">
+            <button class="primary-button" type="submit">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="6.8" cy="6.8" r="4.8" stroke="currentColor" stroke-width="1.5"/>
+                <path d="m10.5 10.5 3.2 3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <span>View <br>Results</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <div data-results-host hidden></div>
+
+      <section class="results-card" style="margin-top:16px">
+        <p class="results-heading" style="margin-top:0">Taabuur Competition Results</p>
+        <div data-taabuur-host></div>
+      </section>
+    </div>
+  </main>
+  <div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

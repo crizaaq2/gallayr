@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Dashboard — GALLAYR SCHOOL</title>
+  <link rel="icon" href="/logo-64.png" type="image/png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/supabase.js" defer></script>
+  <script src="/store.js" defer></script>
+  <script src="/taabuur.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/admin.js" defer></script>
+</head>
+<body class="dash">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <img src="/logo-64.png" alt="">
+      <div class="brand-text">
+        <strong>GALLAYR</strong>
+        <span>School Management ERP</span>
+      </div>
+    </div>
+    <nav class="sidebar-nav" aria-label="Admin navigation">
+      <div class="nav-section">Main</div>
+      <button class="nav-item" type="button" data-nav="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Overview
+      </button>
+      <div class="nav-section">Management</div>
+      <button class="nav-item" type="button" data-nav="students">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="3.5"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Students
+        <span class="nav-count" data-count="students" hidden></span>
+      </button>
+      <button class="nav-item" type="button" data-nav="teachers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/></svg>
+        Teachers
+      </button>
+      <div class="nav-section">Academics</div>
+      <button class="nav-item" type="button" data-nav="subjects">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
+        Subjects
+      </button>
+      <button class="nav-item" type="button" data-nav="results">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 15h6"/><path d="M9 11h3"/></svg>
+        Results
+        <span class="nav-count" data-count="pendingResults" hidden></span>
+      </button>
+      <button class="nav-item" type="button" data-nav="viewMarks">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+        View Marks
+      </button>
+      <button class="nav-item" type="button" data-nav="attendance">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/><path d="m9 16 2 2 4-4"/></svg>
+        Attendance
+        <span class="nav-count" data-count="pendingAttendance" hidden></span>
+      </button>
+      <div class="nav-section">Taabuur</div>
+      <button class="nav-item" type="button" data-nav="taabuur">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4a2 2 0 0 0 2 2c0 1.5.8 2.7 2 3.3M17 6h3a2 2 0 0 1-2 2c0 1.5-.8 2.7-2 3.3"/></svg>
+        Taabuur
+      </button>
+      <div class="nav-section">System</div>
+      <button class="nav-item" type="button" data-nav="theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.9 1.8-1.8 0-.5-.2-.9-.5-1.3-.3-.3-.4-.7-.4-1.1 0-1 .8-1.8 1.8-1.8h1.5c2.8 0 5.2-2.3 5.2-5.2C21.4 5.9 17.2 3 12 3Z"/><circle cx="7.5" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10" cy="7" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="11.5" r="1.1" fill="currentColor" stroke="none"/></svg>
+        Appearance
+      </button>
+      <button class="nav-item" type="button" data-nav="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        Settings
+      </button>
+      <button class="nav-item" type="button" data-nav="profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        Profile
+      </button>
+    </nav>
+    <div class="sidebar-user">
+      <div class="avatar" id="userAvatar">AD</div>
+      <div class="who">
+        <strong id="userName">Admin</strong>
+        <span id="userRole">administrator</span>
+      </div>
+      <button class="icon-button" type="button" id="logoutBtn" title="Sign out" aria-label="Sign out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+      </button>
+    </div>
+  </aside>
+  <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
+
+  <div class="dash-main">
+    <header class="topbar">
+      <button class="menu-toggle" type="button" id="menuToggle" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <h2 id="viewTitle">Overview</h2>
+      <div class="topbar-right">
+        <div class="date-chip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>
+          <span id="topDate"></span>
+        </div>
+      </div>
+    </header>
+
+    <main class="dash-content">
+
+      <!-- OVERVIEW -->
+      <section class="view" data-view="overview">
+        <div class="welcome">
+          <div>
+            <h3 id="welcomeName">Assalamu alaikum, Admin</h3>
+            <p>Here is what is happening at GALLAYR SCHOOL today.</p>
+          </div>
+          <div class="welcome-meta">
+            <div class="wm-item"><strong id="wStudents">0</strong><span>Students</span></div>
+            <div class="wm-item"><strong id="wTeachers">0</strong><span>Teachers</span></div>
+            <div class="wm-item"><strong id="wPending">0</strong><span>Pending approvals</span></div>
+          </div>
+        </div>
+
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-icon green">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statPresent">0</div>
+              <div class="stat-label">Present today</div>
+              <div class="stat-sub" id="statPresentSub">0 marked</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon red">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statAbsent">0</div>
+              <div class="stat-label">Absent today</div>
+              <div class="stat-sub">Maqnaansho</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon amber">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statLate">0</div>
+              <div class="stat-label">Late today</div>
+              <div class="stat-sub">Soo daahid</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon violet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/><circle cx="12" cy="12" r="3.5"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statSick">0</div>
+              <div class="stat-label">Sick today</div>
+              <div class="stat-sub">Cudurdaar</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon blue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="3.5"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statStudents">0</div>
+              <div class="stat-label">Total students</div>
+              <div class="stat-sub" id="statStudentsSub">0 male · 0 female</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon slate">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-value" id="statTeachers">0</div>
+              <div class="stat-label">Total teachers</div>
+              <div class="stat-sub" id="statPendingSub">0 pending approvals</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <h4>Attendance today</h4>
+              <span class="hint" id="donutHint">All submissions</span>
+            </div>
+            <div class="panel-body">
+              <div class="chart-row">
+                <div class="donut-wrap">
+                  <div class="donut" id="attendanceDonut"></div>
+                  <div class="donut-center"><strong id="donutTotal">0</strong><span>marked</span></div>
+                </div>
+                <div class="legend" id="attendanceLegend"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h4>Activity — last 7 days</h4>
+              <span class="hint">Results + attendance</span>
+            </div>
+            <div class="panel-body">
+              <div class="bars" id="activityBars"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <h4>Pending approvals</h4>
+              <button class="btn btn-sm btn-primary" type="button" data-goto="results">Review results</button>
+            </div>
+            <div class="panel-body">
+              <div class="kv"><dt>Results awaiting approval</dt><dd id="pendResults">0</dd></div>
+              <div class="kv"><dt>Attendance awaiting approval</dt><dd id="pendAttendance">0</dd></div>
+              <div class="kv"><dt>Approved results (all time)</dt><dd id="approvedResults">0</dd></div>
+              <div class="kv"><dt>Attendance marked today</dt><dd id="markedToday">0</dd></div>
+              <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-sm btn-primary" type="button" data-goto="attendance">Review attendance</button>
+                <button class="btn btn-sm" type="button" id="approveAllOverview">Approve all pending</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h4>Recent activity</h4>
+              <span class="hint">Teacher submissions &amp; admin actions</span>
+            </div>
+            <div class="panel-body">
+              <div class="feed" id="activityFeed"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STUDENTS -->
+      <section class="view" data-view="students">
+        <div class="view-head">
+          <div>
+            <h3>Students</h3>
+            <p id="studentCountLine">Manage enrolled students across all classes.</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-primary" type="button" id="addStudentBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              Add Student
+            </button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="toolbar" style="width:100%">
+              <div class="search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input class="input" type="search" id="studentSearch" placeholder="Search name, ID or parent…">
+              </div>
+              <select class="select" id="studentClassFilter" style="width:auto;min-width:140px">
+                <option value="">All classes</option>
+              </select>
+              <select class="select" id="studentGenderFilter" style="width:auto;min-width:120px">
+                <option value="">All genders</option>
+                <option>Male</option>
+                <option>Female</option>
+              </select>
+              <button class="btn" type="button" id="exportStudentsBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                Download Excel
+              </button>
+            </div>
+          </div>
+          <div class="panel-body flush">
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th style="width:44px">#</th>
+                    <th>Student</th>
+                    <th>ID</th>
+                    <th>Class</th>
+                    <th>Gender</th>
+                    <th>Parent</th>
+                    <th>Status</th>
+                    <th style="text-align:right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="studentsBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="studentsEmpty" hidden>
+              <strong>No students found</strong>
+              <span>Try a different search or add a new student.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TEACHERS -->
+      <section class="view" data-view="teachers">
+        <div class="view-head">
+          <div>
+            <h3>Teachers</h3>
+            <p>Grant permissions so teachers can submit results and attendance.</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-primary" type="button" id="addTeacherBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              Add Teacher
+            </button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="toolbar" style="width:100%">
+              <div class="search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input class="input" type="search" id="teacherSearch" placeholder="Search name, ID or subject…">
+              </div>
+              <span class="hint" style="font-size:12.5px;color:var(--muted)">Default password: <code>teacher123</code></span>
+            </div>
+          </div>
+          <div class="panel-body flush">
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th style="width:44px">#</th>
+                    <th>Teacher</th>
+                    <th>ID</th>
+                    <th>Subject</th>
+                    <th>Classes</th>
+                    <th>Permissions</th>
+                    <th style="text-align:right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="teachersBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="teachersEmpty" hidden>
+              <strong>No teachers found</strong>
+              <span>Add a teacher to get started.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUBJECTS -->
+      <section class="view" data-view="subjects">
+        <div class="view-head">
+          <div>
+            <h3>Subjects</h3>
+            <p>You decide which subjects exist and how many. Teachers are assigned from this list.</p>
+          </div>
+        </div>
+        <form class="panel" id="subjectForm" style="margin-bottom:16px">
+          <div class="panel-head">
+            <div class="toolbar" style="width:100%">
+              <input class="input" id="subjectName" name="name" placeholder="e.g. Biology" required style="max-width:280px">
+              <button class="btn btn-primary" type="submit">Add subject</button>
+              <span class="hint" id="subjectCount"></span>
+            </div>
+          </div>
+        </form>
+        <div id="subjectList"></div>
+      </section>
+
+      <!-- RESULTS -->
+      <section class="view" data-view="results">
+        <div class="view-head">
+          <div>
+            <h3>Results</h3>
+            <p>Review and approve results submitted by teachers.</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" id="approveAllResults">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>
+              Approve all pending
+            </button>
+            <button class="btn btn-primary" type="button" id="addResultBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              Add Result
+            </button>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+          <div class="stat-card"><div class="stat-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div class="stat-body"><div class="stat-value" id="resPending">0</div><div class="stat-label">Pending</div></div></div>
+          <div class="stat-card"><div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="stat-body"><div class="stat-value" id="resApproved">0</div><div class="stat-label">Approved</div></div></div>
+          <div class="stat-card"><div class="stat-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></div><div class="stat-body"><div class="stat-value" id="resRejected">0</div><div class="stat-label">Rejected</div></div></div>
+          <div class="stat-card"><div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg></div><div class="stat-body"><div class="stat-value" id="resTotal">0</div><div class="stat-label">Total records</div></div></div>
+        </div>
+
+        <div class="panel" style="margin-bottom:16px">
+          <div class="panel-head">
+            <h4>Exams</h4>
+            <span class="hint">Create an exam, set its max points, then open it for score entry</span>
+          </div>
+          <div class="panel-body">
+            <form id="examCreateForm" class="toolbar" style="width:100%;margin-bottom:14px">
+              <input class="input" id="examName" placeholder="e.g. Monthly Exam" style="flex:1 1 200px;min-width:170px" autocomplete="off" required>
+              <input class="input" type="number" id="examMax" min="1" max="1000" value="100" placeholder="Max points" style="width:auto;min-width:110px" required>
+              <button class="btn btn-primary" type="submit">Create exam</button>
+            </form>
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th style="width:44px">#</th>
+                    <th>Exam</th>
+                    <th class="num">Max points</th>
+                    <th>Status</th>
+                    <th style="text-align:right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="examsBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="examsEmpty" hidden>
+              <strong>No exams yet</strong>
+              <span>Create an exam first — results are scored against its max points.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="toolbar" style="width:100%">
+              <div class="search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input class="input" type="search" id="resultSearch" placeholder="Search student or subject…">
+              </div>
+              <select class="select" id="resultClassFilter" style="width:auto;min-width:130px"><option value="">All classes</option></select>
+              <select class="select" id="resultStatusFilter" style="width:auto;min-width:130px">
+                <option value="">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </select>
+              <select class="select" id="resultExamFilter" style="width:auto;min-width:130px"><option value="">All exams</option></select>
+              <button class="btn" type="button" id="exportResultsBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                Export results
+              </button>
+            </div>
+          </div>
+          <div class="panel-body flush">
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th style="width:44px">#</th>
+                    <th>Student</th>
+                    <th>Subject</th>
+                    <th>Exam</th>
+                    <th class="num">Score</th>
+                    <th>Grade</th>
+                    <th>Entered by</th>
+                    <th>Status</th>
+                    <th style="text-align:right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="resultsBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="resultsEmpty" hidden>
+              <strong>No results found</strong>
+              <span>Adjust the filters or add a result.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" data-view="viewMarks">
+        <div class="view-head">
+          <div>
+            <h3>View Marks</h3>
+            <p class="hint">Administrator view — all classes and subjects.</p>
+          </div>
+        </div>
+        <form id="vmForm" class="panel" style="margin-bottom:16px">
+          <div class="panel-head">
+            <div class="toolbar" style="width:100%">
+              <select class="select" id="vmClass" style="width:auto;min-width:140px"><option value="">All classes</option></select>
+              <select class="select" id="vmExam" style="width:auto;min-width:180px"><option value="">All exams</option></select>
+              <select class="select" id="vmSubject" style="width:auto;min-width:150px"><option value="">All subjects</option></select>
+              <select class="select" id="vmStatus" style="width:auto;min-width:140px"><option value="">All statuses</option></select>
+              <button class="btn btn-primary" type="submit" id="vmApply">Apply</button>
+            </div>
+          </div>
+        </form>
+        <div id="vmHost"></div>
+      </section>
+
+      <!-- ATTENDANCE -->
+      <section class="view" data-view="attendance">
+        <div class="view-head">
+          <div>
+            <h3>Attendance</h3>
+            <p>Present, absent, late and sick reports submitted by teachers.</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" id="approveAllAttendance">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>
+              Approve all pending
+            </button>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+          <div class="stat-card"><div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="stat-body"><div class="stat-value" id="attPresent">0</div><div class="stat-label">Present</div></div></div>
+          <div class="stat-card"><div class="stat-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></div><div class="stat-body"><div class="stat-value" id="attAbsent">0</div><div class="stat-label">Absent</div></div></div>
+          <div class="stat-card"><div class="stat-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div class="stat-body"><div class="stat-value" id="attLate">0</div><div class="stat-label">Late</div></div></div>
+          <div class="stat-card"><div class="stat-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg></div><div class="stat-body"><div class="stat-value" id="attSick">0</div><div class="stat-label">Sick</div></div></div>
+          <div class="stat-card"><div class="stat-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg></div><div class="stat-body"><div class="stat-value" id="attPending">0</div><div class="stat-label">Pending</div></div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="toolbar" style="width:100%">
+              <input class="input" type="date" id="attDateFilter" style="width:auto;min-width:150px">
+              <select class="select" id="attClassFilter" style="width:auto;min-width:130px"><option value="">All classes</option></select>
+              <select class="select" id="attStatusFilter" style="width:auto;min-width:130px">
+                <option value="">All statuses</option>
+                <option value="present">Present</option>
+                <option value="absent">Absent</option>
+                <option value="late">Late</option>
+                <option value="sick">Sick</option>
+              </select>
+              <select class="select" id="attApprovalFilter" style="width:auto;min-width:140px">
+                <option value="">All approvals</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </select>
+              <button class="btn btn-sm btn-ghost" type="button" id="attClearFilters">Clear</button>
+            </div>
+          </div>
+          <div class="panel-body flush">
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th style="width:44px">#</th>
+                    <th>Date</th>
+                    <th>Student</th>
+                    <th>Class</th>
+                    <th>Status</th>
+                    <th>Marked by</th>
+                    <th>Approval</th>
+                    <th style="text-align:right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="attendanceBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="attendanceEmpty" hidden>
+              <strong>No attendance records</strong>
+              <span>Adjust the filters to see more records.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAABUUR -->
+      <section class="view" data-view="taabuur">
+        <div class="view-head">
+          <div>
+            <h3>Taabuur Competition</h3>
+            <p>Seasons, rounds, class scoring, Best Student &amp; publication of results.</p>
+          </div>
+          <div class="view-actions" id="taabHeadActions"></div>
+        </div>
+
+        <div class="tabs" id="taabTabs">
+          <button class="tab is-active" type="button" data-ttab="overview">Overview</button>
+          <button class="tab" type="button" data-ttab="seasons">Seasons</button>
+          <button class="tab" type="button" data-ttab="perms">Teachers &amp; Permissions</button>
+          <button class="tab" type="button" data-ttab="audit">Audit Log</button>
+          <button class="tab" type="button" data-ttab="trash">Recycle Bin</button>
+        </div>
+
+        <div data-tpanel="overview">
+          <div id="taabOverview"></div>
+        </div>
+        <div data-tpanel="seasons" hidden>
+          <div id="taabSeasons"></div>
+        </div>
+        <div data-tpanel="perms" hidden>
+          <div id="taabPerms"></div>
+        </div>
+        <div data-tpanel="audit" hidden>
+          <div id="taabAudit"></div>
+        </div>
+        <div data-tpanel="trash" hidden>
+          <div id="taabTrash"></div>
+        </div>
+      </section>
+
+      <!-- TAABUUR ROUND DETAIL -->
+      <section class="view" data-view="taabuurRound">
+        <div class="view-head">
+          <div>
+            <h3 id="trTitle">Round</h3>
+            <p id="trSub"></p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" data-goto="taabuur">&larr; All rounds</button>
+            <span id="trActions"></span>
+          </div>
+        </div>
+
+        <div class="tabs" id="trTabs">
+          <button class="tab is-active" type="button" data-rtab="setup">Setup</button>
+          <button class="tab" type="button" data-rtab="monitor">Monitoring</button>
+          <button class="tab" type="button" data-rtab="final">Finalization</button>
+          <button class="tab" type="button" data-rtab="published">Result</button>
+        </div>
+
+        <div data-rpanel="setup"><div id="trSetup"></div></div>
+        <div data-rpanel="monitor" hidden><div id="trMonitor"></div></div>
+        <div data-rpanel="final" hidden><div id="trFinal"></div></div>
+        <div data-rpanel="published" hidden><div id="trPublished"></div></div>
+      </section>
+
+      <!-- APPEARANCE -->
+      <section class="view" data-view="theme">
+        <div class="view-head">
+          <div>
+            <h3>Appearance</h3>
+            <p>Website theme — brand colors, gradients and background. Only you can change this.</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" id="themeResetBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v5h5"/></svg>
+              Reset
+            </button>
+            <button class="btn btn-primary" type="button" id="themeSaveBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              Save theme
+            </button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <h4>Brand colors</h4>
+              <span class="hint">Two colors mixed into every gradient</span>
+            </div>
+            <div class="panel-body">
+              <div class="color-grid">
+                <div class="form-field">
+                  <label class="theme-label" for="themeColorA">Primary color</label>
+                  <div class="color-row">
+                    <input class="color-swatch" type="color" id="themeColorA" value="#3c83f6" aria-label="Primary color picker">
+                    <input class="input" id="themeColorAHex" value="#3C83F6" maxlength="7" spellcheck="false" aria-label="Primary color hex">
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label class="theme-label" for="themeColorB">Second color</label>
+                  <div class="color-row">
+                    <input class="color-swatch" type="color" id="themeColorB" value="#60a5fa" aria-label="Second color picker">
+                    <input class="input" id="themeColorBHex" value="#60A5FA" maxlength="7" spellcheck="false" aria-label="Second color hex">
+                  </div>
+                </div>
+              </div>
+
+              <div class="slider-field">
+                <div class="slider-head"><label for="themeAngle">Gradient angle</label><span class="slider-val" id="themeAngleVal">135°</span></div>
+                <input type="range" id="themeAngle" min="0" max="360" step="1" value="135">
+              </div>
+              <div class="slider-field">
+                <div class="slider-head"><label for="themeMid">Blend point</label><span class="slider-val" id="themeMidVal">50%</span></div>
+                <input type="range" id="themeMid" min="10" max="90" step="1" value="50">
+                <p class="theme-note">Blend point moves where the two colors meet inside the gradient.</p>
+              </div>
+
+              <div class="preset-row" id="themePresets"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h4>Live preview</h4>
+              <span class="hint">Updates as you edit — save to apply everywhere</span>
+            </div>
+            <div class="panel-body">
+              <div class="theme-preview" id="themePreview">
+                <div class="tp-banner">
+                  <strong>Assalamu alaikum, Admin</strong>
+                  <span>This is how the welcome banner will look.</span>
+                </div>
+                <div class="tp-card">
+                  <h5>Results approved</h5>
+                  <p>Panel heading, muted text and progress bar use your colors.</p>
+                  <div class="tp-progress"><i></i></div>
+                  <div class="tp-row">
+                    <button class="btn btn-primary" type="button">Primary button</button>
+                    <button class="btn" type="button">Default button</button>
+                    <span class="badge badge-blue">Badge</span>
+                  </div>
+                  <a class="tp-link" href="#" onclick="return false">Link color example</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h4>Background</h4>
+            <span class="hint">Wallpaper behind login, portals and dashboards</span>
+          </div>
+          <div class="panel-body">
+            <div class="mode-row" id="themeBgModes">
+              <button class="mode-btn" type="button" data-mode="none">None</button>
+              <button class="mode-btn" type="button" data-mode="solid">Solid color</button>
+              <button class="mode-btn" type="button" data-mode="gradient">Gradient</button>
+              <button class="mode-btn" type="button" data-mode="image">Image</button>
+              <button class="mode-btn" type="button" data-mode="pattern">Pattern</button>
+            </div>
+
+            <div class="bg-pane" id="themeBgSolid" hidden>
+              <div class="bg-pane-row">
+                <div class="form-field">
+                  <label class="theme-label" for="themeBgSolidColor">Background color</label>
+                  <div class="color-row">
+                    <input class="color-swatch" type="color" id="themeBgSolidColor" value="#f8fafc">
+                    <input class="input" id="themeBgSolidHex" value="#F8FAFC" maxlength="7" spellcheck="false">
+                  </div>
+                </div>
+              </div>
+              <p class="theme-note">Applies to every page, including the dashboards.</p>
+            </div>
+
+            <div class="bg-pane" id="themeBgGradient" hidden>
+              <div class="bg-pane-row">
+                <div class="form-field">
+                  <label class="theme-label" for="themeBgGradA">First color</label>
+                  <div class="color-row">
+                    <input class="color-swatch" type="color" id="themeBgGradA" value="#eff6ff">
+                    <input class="input" id="themeBgGradAHex" value="#EFF6FF" maxlength="7" spellcheck="false">
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label class="theme-label" for="themeBgGradB">Second color</label>
+                  <div class="color-row">
+                    <input class="color-swatch" type="color" id="themeBgGradB" value="#f5f3ff">
+                    <input class="input" id="themeBgGradBHex" value="#F5F3FF" maxlength="7" spellcheck="false">
+                  </div>
+                </div>
+              </div>
+              <div class="slider-field">
+                <div class="slider-head"><label for="themeBgGradAngle">Angle</label><span class="slider-val" id="themeBgGradAngleVal">135°</span></div>
+                <input type="range" id="themeBgGradAngle" min="0" max="360" step="1" value="135">
+              </div>
+            </div>
+
+            <div class="bg-pane" id="themeBgImage" hidden>
+              <div class="form-field">
+                <label class="theme-label" for="themeBgUrl">Image URL</label>
+                <input class="input" id="themeBgUrl" placeholder="https://example.com/wallpaper.jpg" spellcheck="false">
+              </div>
+              <div class="upload-row">
+                <label class="btn" for="themeBgFile">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                  Upload image
+                </label>
+                <input type="file" id="themeBgFile" accept="image/*" hidden>
+                <button class="btn btn-danger" type="button" id="themeBgClear">Remove image</button>
+              </div>
+              <div class="bg-thumb" id="themeBgThumb" hidden></div>
+              <p class="img-hint" id="themeImgHint">Recommended: 1920×1080. Uploads are resized to 1600px and compressed automatically.</p>
+
+              <div class="bg-pane-row" style="margin-top:16px">
+                <div class="form-field">
+                  <label class="theme-label" for="themeOverlayColor">Overlay color</label>
+                  <div class="color-row">
+                    <input class="color-swatch" type="color" id="themeOverlayColor" value="#ffffff">
+                    <input class="input" id="themeOverlayHex" value="#FFFFFF" maxlength="7" spellcheck="false">
+                  </div>
+                </div>
+                <div class="form-field" style="flex:1;min-width:220px">
+                  <div class="slider-head"><label for="themeOverlayOpacity">Overlay strength</label><span class="slider-val" id="themeOverlayVal">55%</span></div>
+                  <input type="range" id="themeOverlayOpacity" min="0" max="100" step="1" value="55">
+                </div>
+              </div>
+              <p class="theme-note">The overlay keeps text readable over the photo. Lower strength = photo more visible.</p>
+            </div>
+
+            <div class="bg-pane" id="themeBgPattern" hidden>
+              <div class="pattern-row" id="themePatterns"></div>
+              <div class="bg-pane-row" style="margin-top:16px">
+                <div class="form-field">
+                  <label class="theme-label" for="themeBgBase">Base color</label>
+                  <div class="color-row">
+                    <input class="color-swatch" type="color" id="themeBgBase" value="#f8fafc">
+                    <input class="input" id="themeBgBaseHex" value="#F8FAFC" maxlength="7" spellcheck="false">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-field" id="themeBgScopeRow" style="margin-top:16px;max-width:340px" hidden>
+              <label class="theme-label" for="themeScope">Where it applies</label>
+              <select class="select" id="themeScope">
+                <option value="auth">Login &amp; portals only</option>
+                <option value="site">Whole site (incl. dashboards)</option>
+              </select>
+              <p class="theme-note">Dashboards keep a clean background unless you choose the whole site.</p>
+            </div>
+
+            <div class="form-field" id="themeCoverRow" style="margin-top:16px;max-width:420px">
+              <label class="theme-label" for="themeCover">Dashboard cover</label>
+              <select class="select" id="themeCover">
+                <option value="on">Covered — clean solid surfaces (default)</option>
+                <option value="off">Uncovered — show the configured background behind content</option>
+              </select>
+              <p class="theme-note">The cover is the layer that hides your background behind the sidebar, cards and panels. Turn it off to reveal the background you configured, or turn it back on to restore the previous look. Saved automatically with your theme.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" data-view="settings">
+        <div class="view-head">
+          <div>
+            <h3>Settings</h3>
+            <p>Administrator account and system data.</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h4>Admin profile</h4></div>
+            <div class="panel-body">
+              <dl style="margin:0">
+                <div class="kv"><dt>Username</dt><dd id="setAdminUser">admin</dd></div>
+                <div class="kv"><dt>Display name</dt><dd id="setAdminName">School Administrator</dd></div>
+                <div class="kv"><dt>Role</dt><dd>Super administrator</dd></div>
+                <div class="kv"><dt>Access</dt><dd>Students · Teachers · Results · Attendance</dd></div>
+              </dl>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h4>Change password</h4></div>
+            <div class="panel-body">
+              <form id="passwordForm">
+                <div class="form-grid">
+                  <div class="form-field full">
+                    <label for="oldPass">Current password</label>
+                    <input class="input" id="oldPass" type="password" autocomplete="current-password" required>
+                  </div>
+                  <div class="form-field">
+                    <label for="newPass">New password</label>
+                    <input class="input" id="newPass" type="password" autocomplete="new-password" required minlength="6">
+                  </div>
+                  <div class="form-field">
+                    <label for="confirmPass">Confirm new password</label>
+                    <input class="input" id="confirmPass" type="password" autocomplete="new-password" required minlength="6">
+                  </div>
+                </div>
+                <p class="form-hint">Minimum 6 characters. Admin login: <strong>admin / admin12345</strong> by default.</p>
+                <button class="btn btn-primary" type="submit" style="margin-top:12px">Update password</button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h4>Fasalada (Classes)</h4></div>
+          <div class="panel-body">
+            <p style="margin:0 0 10px;font-size:13px;color:var(--muted);max-width:640px">
+              Ordered by grade number. Add as many classes as you need (e.g. Grade 8, Grade 3).
+              A class can only be removed once it has no students and no assigned teachers.
+            </p>
+            <div id="classList" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+            <form id="addClassForm" style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="input" id="newClassName" placeholder="e.g. Grade 8" style="flex:1;min-width:180px" autocomplete="off" required>
+              <button class="btn btn-primary" type="submit">Add class</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h4>Demo data</h4></div>
+          <div class="panel-body">
+            <p style="margin:0 0 12px;font-size:13px;color:var(--muted);max-width:640px">
+              This system stores data in your browser (localStorage). Resetting restores the original
+              student list (names + IDs) and default teacher accounts, and clears all results,
+              attendance and activity. Your theme is kept; your admin password returns to
+              <strong>admin12345</strong>.
+            </p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button class="btn btn-danger" type="button" id="resetDataBtn">Reset data</button>
+              <button class="btn" type="button" id="exportDataBtn">Export data (JSON)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h4>System overview</h4></div>
+          <div class="panel-body">
+            <dl style="margin:0">
+              <div class="kv"><dt>Students in database</dt><dd id="setStudents">0</dd></div>
+              <div class="kv"><dt>Teachers in database</dt><dd id="setTeachers">0</dd></div>
+              <div class="kv"><dt>Result records</dt><dd id="setResults">0</dd></div>
+              <div class="kv"><dt>Attendance records</dt><dd id="setAttendance">0</dd></div>
+              <div class="kv"><dt>Classes</dt><dd id="setClasses">0</dd></div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROFILE -->
+      <section class="view" id="view-profile" data-view="profile">
+        <div class="view-head">
+          <div>
+            <h3>Profile</h3>
+            <p>Your administrator account details, photo and password.</p>
+          </div>
+          <div class="view-actions">
+            <span class="hint" id="profileRoleLine">Role: Administrator · Login: admin</span>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h4>Account details</h4></div>
+            <div class="panel-body">
+              <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px">
+                <div class="avatar" id="profileAvatar" style="width:84px;height:84px;font-size:26px;flex:none">AD</div>
+                <div>
+                  <label class="btn" for="profileAvatarFile">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                    Change photo
+                  </label>
+                  <input type="file" id="profileAvatarFile" accept="image/*" hidden>
+                  <div class="form-hint" id="profileAvatarHint">JPG or PNG — resized to 128×128 automatically.</div>
+                </div>
+              </div>
+              <form id="profileForm">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="profUsername">Username <span class="req">*</span></label>
+                    <input class="input" id="profUsername" name="username" autocomplete="username" required>
+                  </div>
+                  <div class="form-field">
+                    <label for="profName">Full name</label>
+                    <input class="input" id="profName" name="name">
+                  </div>
+                  <div class="form-field">
+                    <label for="profEmail">Email</label>
+                    <input class="input" id="profEmail" name="email" type="email">
+                  </div>
+                  <div class="form-field">
+                    <label for="profPhone">Phone</label>
+                    <input class="input" id="profPhone" name="phone" placeholder="+25261…">
+                  </div>
+                </div>
+                <p class="form-hint">Role: Administrator · Login: admin · Stored only in this browser.</p>
+                <button class="btn btn-primary" type="submit" style="margin-top:14px">Save profile</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h4>Change password</h4></div>
+            <div class="panel-body">
+              <form id="profilePasswordForm">
+                <div class="form-grid">
+                  <div class="form-field full">
+                    <label for="profOldPass">Current password</label>
+                    <input class="input" id="profOldPass" type="password" autocomplete="current-password" required>
+                  </div>
+                  <div class="form-field">
+                    <label for="profNewPass">New password</label>
+                    <input class="input" id="profNewPass" type="password" autocomplete="new-password" required minlength="6">
+                  </div>
+                  <div class="form-field">
+                    <label for="profConfirmPass">Confirm new password</label>
+                    <input class="input" id="profConfirmPass" type="password" autocomplete="new-password" required minlength="6">
+                  </div>
+                </div>
+                <p class="form-hint">Minimum 6 characters.</p>
+                <button class="btn btn-primary" type="submit" style="margin-top:14px">Update password</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="modalOverlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h4 id="modalTitle">Dialog</h4>
+        <button class="modal-close" type="button" id="modalClose" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="modalForm">
+        <div class="modal-body" id="modalBody"></div>
+        <div class="modal-foot" id="modalFoot">
+          <button class="btn" type="button" id="modalCancel">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="modalSubmit">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

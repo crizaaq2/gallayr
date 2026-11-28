@@ -1,0 +1,5 @@
+__pycache__/
+node_modules/
+Key*_*.txt
+Screenshot_*.jpg
+.DS_Store

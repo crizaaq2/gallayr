@@ -1,0 +1,119 @@
+TASK: FIX THE REQUESTED FEATURES AND IMPROVE THE TAABUUR RESULTS PRESENTATION
+
+IMPORTANT: Work on the EXISTING website and its current codebase. Do not rebuild the website from scratch. Read all five requirements below carefully and implement only the requested work. Do not invent additional features or change existing business rules.
+
+Before making changes, inspect the current project structure, database schema, authentication, user roles and permissions, Admin pages, Teacher pages, Theme settings, Taabuur workflow, Finalisation workflow, and Results page. Identify the actual cause of each issue before fixing it. Preserve existing records and working functionality.
+
+REQUIREMENT 1 — ADMIN SUBJECT MANAGEMENT AND TEACHER SUBJECT ASSIGNMENT
+
+The Admin already creates and manages teachers, students, and other records. The Admin must also be able to manage Subjects.
+
+Required behavior:
+- Add a Subjects management section for the Admin.
+- The Admin can create/add subjects.
+- The Admin can remove/delete subjects.
+- The Admin decides which subjects exist in the system and how many subjects are available.
+- When the Admin creates a new teacher, show the subjects that the Admin has already created.
+- Allow the Admin to assign the relevant subject or subjects to that teacher from the existing Subjects list.
+- Do not make teachers create or manage the system's Subjects list. Subject creation and removal are controlled by the Admin.
+
+REQUIREMENT 2 — DELETE, RESTORE, AND PERMANENTLY DELETE TAABUUR ROUNDS AND THEIR RESULTS
+
+The Admin must be able to delete Taabuur rounds that the Admin has created and prepared, including the results belonging to those rounds.
+
+Required behavior:
+- When the Admin deletes a Taabuur round, move that round into a dedicated Taabuur section in the Recycle Bin instead of immediately deleting it permanently.
+- The deleted round's related results must be included with that round in the Recycle Bin.
+- From the Recycle Bin, the Admin can restore the deleted round and its related results.
+- From the Recycle Bin, the Admin can also permanently delete the round and its related results. Permanent deletion must mean that the deleted information cannot be restored again.
+- Because the system is still new and being tested, the Admin must be able to delete test data and restore deleted data when needed.
+- Preserve the relationship between each round and its results during deletion and restoration. Restoring a round must not leave its results missing or disconnected.
+- Keep this management under Admin control.
+
+REQUIREMENT 3 — TEACHER CANNOT SEE THE FINALISATION SECTION
+
+There is an issue with the Teacher's Finalisation section.
+
+When a Teacher finishes entering the required results and reaches the Final Submit stage, the Teacher cannot see the Finalisation section or the full section is not visible.
+
+Investigate why this happens in the existing system and fix the actual cause.
+
+Check the relevant Teacher permissions, role checks, navigation visibility, route access, round status, and any conditions that control whether the Finalisation section is displayed.
+
+The Finalisation section must be visible and accessible to the Teacher when the Teacher is authorized to complete that step. Do not solve this by giving every Teacher unrestricted Admin permissions. Preserve the existing permission rules and make sure the correct authorized Teacher can reach and use the Finalisation workflow.
+
+If the section is hidden because a required step has not been completed, clearly identify the missing requirement rather than silently hiding the whole section. Do not remove or bypass the existing Final Submit rules.
+
+REQUIREMENT 4 — ADMIN-CONTROLLED WEBSITE BACKGROUND VISIBILITY
+
+The Admin has already applied the website's colors and background through the Theme section. However, the background is not clearly visible on the website because other page elements appear to cover or hide it. In the supplied Admin dashboard screenshot, the page background is difficult to see behind the visible cards and content. When the cards or covering elements are removed, the background can be seen more clearly.
+
+Investigate the actual cause of this problem in the current Theme settings, page containers, cards, backgrounds, overlays, and related styles.
+
+Required behavior:
+- The Admin must be able to control the element or covering layer that prevents the configured website background from being visible.
+- In the Theme section, provide a way for the Admin to remove or disable the covering element so the configured background can be seen.
+- The Admin must also be able to restore or enable that covering element again when desired.
+- The Admin remains in control of this setting.
+- Do not remove the background or the colors already configured by the Admin. The goal is to make the existing configured background visible by controlling what covers it, and to allow the Admin to restore the previous appearance.
+- Ensure the setting works after saving, refreshing the page, and signing in again.
+
+REQUIREMENT 5 — REDESIGN AND FIX THE TAABUUR RESULTS PRESENTATION
+
+The current Taabuur results presentation is not satisfactory. Refer to the supplied current-results screenshot. The results currently appear as ordinary stacked cards, and the presentation does not feel sufficiently distinctive or engaging. The current mobile presentation is also not suitable and needs improvement.
+
+Improve the Taabuur Results presentation so it becomes a distinctive, modern, attractive results announcement with animated ranking cards. This requirement concerns the Results presentation, not a redesign of the entire website.
+
+Required presentation behavior:
+- Present the results using clear, visually distinctive cards.
+- Make the first-place class the main highlight, with a stronger visual emphasis than the other classes.
+- Present second place and third place as separate ranked cards with clear visual differences.
+- Show fourth place as the remaining class, clearly separated from the medal positions. Do not give fourth place a medal.
+- Make the order of the results correct and consistent: rank #1 first, rank #2 second, rank #3 third, and rank #4 fourth. The supplied current mobile screenshot shows rank #2 appearing before rank #1; correct this ordering.
+- Include the existing result information: class name, rank, total score, system score, judge mark, time deduction, and duration where those values are currently available.
+- Keep the score breakdown available for each class.
+- Present Best Student and Best Xiriiriye in their own clearly distinguished cards/sections.
+- Use purposeful animations when the results appear and when the ranking cards are presented. Animations should support the announcement and must not interfere with reading or using the results.
+- Make the presentation suitable for mobile phones as well as larger screens. The current results layout is not suitable for mobile and must be corrected.
+- On mobile, cards and their information must fit the screen, remain readable, and follow the correct ranking order. Do not simply shrink a desktop layout or force users to scroll horizontally to read the results.
+- Keep all displayed results accurate and connected to the correct round and class.
+- The presentation must use the actual saved results from the system. Do not replace real result data with sample or hard-coded values.
+- Preserve the existing scoring calculations and result-selection rules. This task is to improve how results are presented, not to change how the system calculates or selects winners.
+
+REFERENCE SCREENSHOTS
+
+Use the supplied screenshots as references:
+1. The Admin dashboard screenshot shows the current website appearance and the background-visibility problem.
+2. The current Taabuur results screenshot shows the existing results cards and the mobile presentation problem.
+
+Use the screenshots to understand the reported issues. Do not copy unrelated information from the screenshots as real system data.
+
+IMPLEMENTATION RULES
+
+- Inspect first, identify root causes, then implement the fixes.
+- Reuse the existing framework, components, database, authentication, permissions, and theme system wherever possible.
+- Do not rebuild the website from scratch.
+- Do not delete, reset, or overwrite existing real data as a shortcut.
+- Do not change the existing Taabuur scoring formula, round rules, class data, student records, or result history.
+- Do not introduce unrelated features.
+- Make sure Admin-only actions are protected by backend authorization, not just by hiding buttons in the interface.
+- Ensure all changes persist after refresh and a new login session.
+- Test the affected Admin and Teacher workflows on mobile and desktop.
+
+FINAL VALIDATION
+
+Before reporting completion, verify all of the following:
+1. Admin can add and remove Subjects.
+2. Admin can assign an already-created Subject when creating a Teacher.
+3. Deleting a Taabuur round moves it and its related results into the Taabuur Recycle Bin.
+4. Admin can restore the deleted round together with its results.
+5. Admin can permanently delete a round and its related results from the Recycle Bin.
+6. The authorized Teacher can see and access the Finalisation section and complete the permitted Final Submit workflow.
+7. The Admin can control the covering element that hides the configured background, disable it to reveal the background, and restore it again.
+8. The Theme setting persists after refresh and a new login.
+9. Taabuur results are shown in the correct order: #1, #2, #3, #4.
+10. The results presentation has distinct animated ranking cards and separate Best Student and Best Xiriiriye sections.
+11. The results presentation works correctly on mobile and desktop without horizontal overflow or cut-off content.
+12. All displayed values come from the saved results, and the existing scoring calculations remain unchanged.
+
+At the end, report the root cause of each issue, what you changed, which files or database components were affected, and which tests you actually completed. Do not claim that something is fixed unless you have tested it.

@@ -1,0 +1,155 @@
+TAABUUR SYSTEM — AGENT BUILD INSTRUCTIONS
+
+YOU MUST READ THE COMPLETE FILE:
+Taabuur_System_Master_Plan.md
+
+The Master Plan is the source of truth for the product requirements, business rules, data model, permissions, scoring formulas, workflows, and acceptance tests. Do not start implementation until you have read it completely.
+
+MISSION
+Build a complete, working Taabuur competition scoring and administration system. The system manages four school classes (Grade 4, Grade 5, Grade 6, Grade 7), multiple rounds per season (six by default), student participation, class scoring, time penalties, teacher permissions, Best Student, Best Xiriiriye, round publication, season summaries, and exports.
+
+IMPORTANT SCOPE
+- Focus on system functionality, workflows, data integrity, permissions, calculations, persistence, and testing.
+- Do not spend the task writing a visual-design proposal or changing requirements into a design brief.
+- Implement the required operational screens and actions, but do not invent extra product features that alter the scoring or competition rules.
+- Do not leave placeholder buttons, fake data, mock-only forms, or frontend-only calculations.
+
+WORKING RULES
+1. Inspect the complete workspace and current project before editing.
+2. If an existing project or database exists, preserve it. Do not reset, delete, or overwrite existing user or student data.
+3. Reuse the existing stack and database where practical. If this is a new/empty project, choose a maintainable stack with a real SQL database and server-side authentication/authorization.
+4. Implement in the phases defined in the Master Plan. Finish and test each phase before moving on.
+5. Keep scoring logic in isolated, testable server-side functions. The server is authoritative; browser calculations are previews only.
+6. Enforce permissions on every backend mutation and protected read. Hiding a button is not security.
+7. Use database constraints and transactions to prevent duplicate students, duplicate participation, multiple active Xiriiriye assignments, double submissions, and inconsistent publishing.
+8. Keep an audit trail for important edits, manual time overrides, permission changes, Final Submit, Reopen, and other administrative actions.
+9. Preserve historical round and season records. Use archive/soft-delete where appropriate.
+10. If a requirement is unclear, record the ambiguity and your safest proposed decision in DECISIONS.md. Do not silently invent a rule that changes scores or permissions.
+11. Put optional improvements in SUGGESTIONS.md instead of building them without approval.
+12. Do not claim completion until the corresponding automated and workflow tests pass.
+
+CORE BUSINESS RULES TO IMPLEMENT
+
+A. CLASSES AND SEASONS
+- The four competition classes are Grade 4, Grade 5, Grade 6, and Grade 7.
+- A season has six rounds by default, configurable by Admin.
+- Every round must account for all four classes. A class must be Submitted or explicitly marked Absent by Admin.
+- Archiving a season must never erase its data.
+
+B. USERS AND PERMISSIONS
+- Admin has full access to all system functions.
+- Teacher View: can see published/public results only; cannot enter or edit marks.
+- Teacher Add: can use Enter Marks for the classes/rounds assigned to them, including Student Marks, Class Marks, and the 1–5 Judge Mark. They may correct their own draft before Submit.
+- Teacher Edit is only allowed when the teacher also has Add. Edit allows authorized corrections after Submit but before Final Submit/Publish. Every edit requires a reason and audit record.
+- A teacher cannot create new student records from Enter Marks, cannot create rounds, and cannot change round criteria or scoring settings.
+- Admin may assign one teacher per round as Finalizer. The Finalizer must have Add plus explicit Finalize permission. Only that teacher or Admin may select the two round winners and perform Final Submit. If no Finalizer is assigned, Admin alone finalizes.
+- All permissions must be enforced on the server and scoped to allowed classes and rounds.
+
+C. STUDENT RECORDS AND PARTICIPATION
+- Admin registers students once, with unique Student ID, full three-part name, and class.
+- IDs should be generated sequentially if practical, without duplicates or reuse.
+- Teachers search existing students by name or Student ID, within the selected/authorized class only.
+- If no student exists, show “Student not found” and direct the user to Admin. Do not create a new student from the teacher workflow.
+- A student can have at most one participation record per round. Repeated search or selection must not increase the participation count.
+- Each participant receives a rating: Low/Liita=1, Medium/Dhexe=2, Good/Fiican=3.
+- These individual student ratings do not contribute to the 30 class points.
+- Preserve the student’s complete round participation history, even if the student is later archived or moved to another class.
+
+D. XIRIIRIYE
+- Each class has at most one active Xiriiriye per round.
+- The Xiriiriye must be a registered student in that class.
+- Keep designation separate from actual participation: a nominated Xiriiriye may or may not have participated.
+- Show the count of participating Xiriiriyeyaasha, e.g. 4/4.
+- The Best Xiriiriye candidate list contains only the designated Xiriiriyeyaasha who actually participated in that round.
+- Preserve Xiriiriye history across rounds.
+
+E. CLASS SCORING
+- Default round total = 30.
+- Default system-scored portion = 25.
+- Teacher/Admin enters Judge Mark 1, 2, 3, 4, or 5; this is part of Enter Marks.
+- Each round has 3–4 criteria by default. Each criterion has a label and deduction points.
+- For every criterion, teacher chooses fulfilled (✔) or not fulfilled (✖). Unanswered criteria block Submit.
+- Fulfilled means no deduction. Not fulfilled means deduct that criterion’s assigned points.
+- Before opening a round, validate: sum(criteria deductions) + time_cap = system_total (normally 25).
+- Default target time is 15 minutes. Admin configures overtime rate, undertime rate, tolerance/grace seconds, and time deduction cap.
+- Capture Start and End timestamps. Allow manual override only with a reason and audit record.
+- Use proportional minute calculations, not automatic ceil-to-whole-minute penalties:
+  extra_minutes = max(0, elapsed_seconds - target_seconds - grace_seconds) / 60
+  short_minutes = max(0, target_seconds - elapsed_seconds - grace_seconds) / 60
+  time_deduction = min(time_cap, extra_minutes * over_rate + short_minutes * under_rate)
+- Default operational settings: over_rate=1, under_rate=0.5, grace_seconds=0, time_cap=4 when criteria total 21. Admin can change these before opening a round.
+- criteria_deduction = sum(points for criteria marked ✖)
+- system_score = max(0, system_total - criteria_deduction - time_deduction)
+- class_total = system_score + judge_mark
+- Calculate and verify final values on the server. Store values to two decimal places where needed.
+
+F. CLASS RANKING
+- Rank four classes by class_total descending.
+- Award medals only to ranks 1, 2, and 3: 🥇, 🥈, 🥉. Rank 4 receives no medal.
+- Default tie-break: higher Judge Mark, then lower time deduction, then fewer failed criteria, then Admin resolution.
+- If Admin resolution is needed, block Final Submit until the tie is resolved and logged.
+- An Absent class receives zero, has no Judge Mark, and cannot receive a medal.
+
+G. ROUND FINALIZATION
+- Finalization is available only after all four classes are Submitted or Admin-marked Absent, all required class/student records are complete, and ranking/ties are resolved.
+- Best Student candidates are all students rated Good/Fiican (3) who actually presented in that round, across all four classes. Do not include Medium or Low candidates.
+- The system only prepares the candidate list; the authorized Finalizer or Admin selects one winner.
+- If no Good candidate exists, do not invent a winner. Require an explicit Admin no-award decision or a reviewed correction.
+- Best Xiriiriye candidates are the participating nominated Xiriiriyeyaasha from all classes. The authorized Finalizer or Admin selects one.
+- Final Submit is the publication action. There is NO separate Approve step.
+- Final Submit must revalidate and recalculate everything on the server, save the winners, lock the round, and immediately publish the complete round result in one database transaction.
+- After publication, View teachers can see the public result only.
+- Only Admin may reopen a published round; require a reason and audit log.
+
+H. PUBLICATION AND PRIVACY
+- Publish class totals, ranks, medals, Best Student, Best Xiriiriye, and approved participation summaries.
+- Do not expose all individual student ratings, IDs, search data, or full private histories publicly by default.
+- The public/read-only result view must not expose unpublished round information.
+
+I. SEASON SUMMARY AND EXPORT
+- Calculate each class’s season score from published rounds.
+- If round totals differ, use the normalized scoring rule in the Master Plan or a clearly stored season-level rule.
+- Provide season ranking, medals, attendance/participation history, Best Student and Best Xiriiriye history.
+- Support export to PDF and Excel/CSV, ensuring exports match stored results.
+- Archive season without deleting data; allow a new season to begin.
+
+REQUIRED IMPLEMENTATION PHASES
+1. Inspect workspace, write project notes and preserve existing assets/data.
+2. Establish database schema, migrations, authentication, roles and server-side permissions.
+3. Build and unit-test the scoring engine before connecting the UI.
+4. Implement Admin management for seasons, classes, students, teachers and permissions.
+5. Implement round setup, criteria, time settings, class representatives and Finalizer assignment.
+6. Implement Teacher Enter Marks: Student Marks, Class Marks, Start/End, criteria, Judge Mark, submit and draft persistence.
+7. Implement score calculation, class ranking, absent handling, tie resolution and live Admin monitoring.
+8. Implement Best Student/Best Xiriiriye selection and atomic Final Submit/Publish.
+9. Implement season summary, participation history, exports and archive.
+10. Perform security, concurrency, persistence, mobile workflow and end-to-end tests.
+11. Provide setup/deployment instructions and concise Admin/Teacher user guides in Somali.
+
+MANDATORY TESTING
+Use the exact acceptance tests in Section 16 of Taabuur_System_Master_Plan.md. At minimum test:
+- 30-point scoring and all time/criteria examples.
+- Four-class ranking and medal assignment.
+- Missing class, Absent, incomplete criteria and tie cases.
+- Student search restriction by class.
+- No teacher-created student records.
+- Duplicate participation prevention and correct participation counts.
+- One Xiriiriye per class per round and participating-representative count.
+- Best Student list contains Good candidates only.
+- Best Xiriiriye list contains participating representatives only.
+- View, Add, Edit, Finalizer and Admin permission behavior, including direct API attempts.
+- Final Submit instantly publishes without an approval step.
+- Reopen requires Admin and a reason.
+- Data persists after refresh, logout/login and a separate session.
+- Exports match database results.
+
+DELIVERY REPORT
+At the end, provide:
+1. What was implemented in each phase.
+2. Database tables/migrations and key code modules changed.
+3. Tests executed and pass/fail outcomes.
+4. How to run the project and configure environment variables.
+5. Any unresolved decision, known limitation or remaining issue.
+6. Confirmation that no existing data was reset or deleted.
+
+Start by inspecting the workspace and reading the Master Plan. Then implement the system phase by phase. Do not skip the scoring tests or permission tests.

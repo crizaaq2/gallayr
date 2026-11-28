@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parent Portal — GALLAYR SCHOOL</title>
+  <link rel="icon" href="/logo-64.png" type="image/png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/supabase.js" defer></script>
+  <script src="/store.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/parent.js" defer></script>
+</head>
+<body class="dash">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <img src="/logo-64.png" alt="">
+      <div class="brand-text">
+        <strong>GALLAYR</strong>
+        <span>Parent Portal</span>
+      </div>
+    </div>
+    <nav class="sidebar-nav" aria-label="Parent navigation">
+      <div class="nav-section">Main</div>
+      <button class="nav-item" type="button" data-nav="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        My Children
+      </button>
+      <div class="nav-section">Records</div>
+      <button class="nav-item" type="button" data-nav="results">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+        Results
+      </button>
+      <button class="nav-item" type="button" data-nav="attendance">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/><path d="m9 16 2 2 4-4"/></svg>
+        Attendance
+      </button>
+    </nav>
+    <div class="sidebar-user">
+      <div class="avatar" id="userAvatar">P</div>
+      <div class="who">
+        <strong id="userName">Parent</strong>
+        <span>parent portal</span>
+      </div>
+      <button class="icon-button" type="button" id="logoutBtn" title="Sign out" aria-label="Sign out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+      </button>
+    </div>
+  </aside>
+  <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
+
+  <div class="dash-main">
+    <header class="topbar">
+      <button class="menu-toggle" type="button" id="menuToggle" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <h2 id="viewTitle">My Children</h2>
+      <div class="topbar-right">
+        <div class="date-chip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>
+          <span id="topDate"></span>
+        </div>
+      </div>
+    </header>
+
+    <main class="dash-content">
+
+      <!-- OVERVIEW -->
+      <section class="view" data-view="overview">
+        <div class="welcome">
+          <div>
+            <h3 id="welcomeName">Welcome</h3>
+            <p>Track your children's results and attendance at GALLAYR SCHOOL.</p>
+          </div>
+          <div class="welcome-meta">
+            <div class="wm-item"><strong id="wChildren">0</strong><span>Children</span></div>
+            <div class="wm-item"><strong id="wResults">0</strong><span>Results</span></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h4>My children</h4></div>
+          <div class="panel-body">
+            <div class="info-grid" id="childrenGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RESULTS -->
+      <section class="view" data-view="results">
+        <div class="view-head">
+          <div>
+            <h3>Results</h3>
+            <p>Approved academic results for your child.</p>
+          </div>
+          <div class="view-actions">
+            <select class="select" id="resultChild" style="width:auto;min-width:200px"></select>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+          <div class="stat-card"><div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg></div><div class="stat-body"><div class="stat-value" id="rCount">0</div><div class="stat-label">Subjects</div></div></div>
+          <div class="stat-card"><div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div><div class="stat-body"><div class="stat-value" id="rAvg">0%</div><div class="stat-label">Average</div></div></div>
+          <div class="stat-card"><div class="stat-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2l2.4 7.4H22l-6 4.6 2.3 7-6.3-4.6L5.7 21 8 14 2 9.4h7.6Z"/></svg></div><div class="stat-body"><div class="stat-value" id="rBest">—</div><div class="stat-label">Best subject</div></div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h4>Subject breakdown</h4></div>
+          <div class="panel-body flush">
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr><th>#</th><th>Subject</th><th>Exam</th><th class="num">Score</th><th>Grade</th><th>Remark</th></tr>
+                </thead>
+                <tbody id="parentResultsBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="parentResultsEmpty" hidden>
+              <strong>No approved results yet</strong>
+              <span>Results appear once the school approves them.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ATTENDANCE -->
+      <section class="view" data-view="attendance">
+        <div class="view-head">
+          <div>
+            <h3>Attendance</h3>
+            <p>Present, absent, late and sick records.</p>
+          </div>
+          <div class="view-actions">
+            <select class="select" id="attChild" style="width:auto;min-width:200px"></select>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+          <div class="stat-card"><div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg></div><div class="stat-body"><div class="stat-value" id="aPresent">0</div><div class="stat-label">Present</div></div></div>
+          <div class="stat-card"><div class="stat-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></div><div class="stat-body"><div class="stat-value" id="aAbsent">0</div><div class="stat-label">Absent</div></div></div>
+          <div class="stat-card"><div class="stat-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div class="stat-body"><div class="stat-value" id="aLate">0</div><div class="stat-label">Late</div></div></div>
+          <div class="stat-card"><div class="stat-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4"/></svg></div><div class="stat-body"><div class="stat-value" id="aSick">0</div><div class="stat-label">Sick</div></div></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h4>Recent records</h4></div>
+          <div class="panel-body flush">
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr><th>Date</th><th>Status</th><th>Note</th><th>Marked by</th></tr>
+                </thead>
+                <tbody id="parentAttBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="parentAttEmpty" hidden>
+              <strong>No attendance records</strong>
+              <span>Records appear once teachers start marking attendance.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

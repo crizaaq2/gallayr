@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GALLAYR SCHOOL — School Management ERP</title>
+  <link rel="icon" href="/logo-64.png" type="image/png">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/supabase.js" defer></script>
+  <script src="/store.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body class="page portal-page portal-page--teacher">
+  <main class="center-page">
+    <div class="content-column content-column--portal">
+    <section class="card card--portal portal-card">
+      <div class="lang" data-language>
+        <button class="lang-button" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Language">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M2.8 10h14.4M10 2.5c2 2 3 4.6 3 7.5s-1 5.5-3 7.5c-2-2-3-4.6-3-7.5s1-5.5 3-7.5Z" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+          <span class="lang-label">Soomaali</span>
+        </button>
+        <div class="lang-menu" role="menu" hidden>
+          <button class="lang-option" type="button" role="menuitemradio" aria-checked="true">Soomaali <span aria-hidden="true">✓</span></button>
+          <button class="lang-option" type="button" role="menuitemradio" aria-checked="false">العربية <span aria-hidden="true"></span></button>
+        </div>
+      </div>
+
+      <img class="logo logo--small" src="/logo.png" alt="" width="56" height="56">
+      <h1>GALLAYR SCHOOL</h1>
+      <p class="tagline">Teacher Portal</p>
+      <p class="subtitle">Sign in with your Teacher ID and password</p>
+
+      <form class="signin-form" data-login-form="teacher">
+        <div class="field">
+          <label for="identifier">Teacher ID</label>
+          <input class="text-input" id="identifier" name="identifier" type="text" placeholder="TCH001" autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input class="text-input" id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button class="primary-button" type="submit">Sign in to Teacher Portal</button>
+      </form>
+
+      <p class="portal-note">Staff admin login is at <a href="/login">school sign-in</a></p>
+    </section>
+    </div>
+  </main>
+  <div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
