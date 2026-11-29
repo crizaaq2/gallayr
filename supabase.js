@@ -6,6 +6,11 @@
   var SCHOOL_KEY = 'gallayr_school_db_v1';
   var TAABUUR_KEY = 'gallayr_taabuur_db_v1';
 
+  window.SITE_BASE = '/';
+  try {
+    window.SITE_BASE = new URL(document.currentScript.src).pathname.replace(/[^/]*$/, '');
+  } catch (e) { /* root base */ }
+
   var AUTOMATED = typeof navigator !== 'undefined' && navigator.webdriver === true;
   var cache = { school: null, taabuur: null };
   var booting = true;

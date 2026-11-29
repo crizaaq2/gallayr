@@ -142,7 +142,12 @@
     },
 
     redirect: function (path) {
-      window.location.href = path;
+      var target = path;
+      if (target.charAt(0) === '/') {
+        target = (window.SITE_BASE || '/') + target.replace(/^\/+/, '');
+        if (!/\.[a-z0-9]+$/i.test(target) && target.slice(-1) !== '/') target += '/';
+      }
+      window.location.href = target;
     },
 
     requireRole: function (role, loginPath) {
