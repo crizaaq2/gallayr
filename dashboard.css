@@ -182,6 +182,10 @@
 .stat-icon.slate { background: #f1f5f9; color: #64748b; }
 .stat-body { min-width: 0; }
 .stat-value { font-size: 24px; font-weight: 700; line-height: 30px; color: var(--text); }
+.stat-value[data-ta-dash] { cursor: pointer; display: inline-block; min-width: 48px; padding: 2px 6px; vertical-align: middle; }
+.stat-value[data-ta-dash]:hover { color: var(--primary); text-decoration: underline; }
+.stat-card[data-ta-dash], .stat-card[data-action] { cursor: pointer; }
+.stat-card[data-ta-dash]:hover, .stat-card[data-action]:hover { border-color: var(--primary); }
 .stat-label { font-size: 12.5px; color: var(--muted); }
 .stat-sub { font-size: 11.5px; color: var(--placeholder); margin-top: 2px; }
 
@@ -843,6 +847,121 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
 .taab-public-round[open] summary::after { content: '▴'; }
 .taab-round-body { padding: 12px 16px; }
 .taab-winner { font-size: 13.5px; padding: 8px 0 0; }
+
+/* ---------- published results presentation upgrade ---------- */
+.taab-results { margin: 16px 0 0; }
+.taab-result-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 2px solid var(--border); }
+.taab-result-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.taab-result-head h3 { margin: 0; font-size: 20px; color: var(--text); }
+.taab-result-meta { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.taab-result-meta .badge { font-size: 11px; padding: 2px 8px; }
+
+.taab-podium { display: flex; gap: 12px; margin-bottom: 20px; align-items: flex-end; }
+.taab-podium .taab-result-card { flex: 1; position: relative; }
+.taab-podium .taab-result-card:first-child { flex: 1.5; min-width: 0; }
+
+.taab-result-card {
+  display: flex; flex-direction: column; gap: 10px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  padding: 16px; position: relative; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.taab-result-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--primary); }
+.taab-result-card.is-revealed { animation: resultCardIn .45s ease-out both; }
+
+.taab-card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.taab-rank { font-size: 26px; font-weight: 800; color: var(--muted); line-height: 1; }
+.taab-rank-medal { font-size: 20px; line-height: 1; }
+.taab-card-top .badge { font-size: 10px; padding: 2px 7px; border-radius: 6px; }
+
+.taab-class { margin: 2px 0 4px; font-size: 17px; font-weight: 700; color: var(--text); }
+
+.taab-total { display: flex; align-items: baseline; gap: 4px; margin-bottom: 10px; }
+.taab-total .taab-count { font-size: 34px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.taab-total .taab-count[data-counted="1"] { transition: none; }
+
+.taab-metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.taab-metric { display: flex; flex-direction: column; gap: 2px; }
+.taab-metric span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.taab-metric strong { font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+.taab-breakdown { margin-top: 10px; }
+.taab-breakdown summary { cursor: pointer; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: var(--text); background: var(--bg); border: 1px solid var(--border); list-style: none; }
+.taab-breakdown summary::-webkit-details-marker { display: none; }
+.taab-break-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.taab-break-row { display: flex; flex-direction: column; gap: 2px; }
+.taab-break-row span { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 600; }
+.taab-break-row strong { font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.taab-break-row.taab-break-final { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 4px; }
+.taab-break-row.taab-break-final strong { font-size: 16px; font-weight: 800; color: var(--primary); }
+.taab-arith { font-size: 12px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+
+.taab-tone-gold { border-color: var(--warn); background: linear-gradient(180deg, #fffbeb, #fef3c7); }
+.taab-tone-gold .taab-rank { color: #d97706; }
+.taab-tone-gold .taab-count { color: #d97706; }
+.taab-tone-silver { border-color: var(--border); background: linear-gradient(180deg, #ffffff, #f3f4f6); }
+.taab-tone-silver .taab-rank { color: #9ca3af; }
+.taab-tone-silver .taab-count { color: #9ca3af; }
+.taab-tone-bronze { border-color: var(--border); background: linear-gradient(180deg, #ffffff, #faf5f0); }
+.taab-tone-bronze .taab-rank { color: #b45309; }
+.taab-tone-bronze .taab-count { color: #b45309; }
+.taab-tone-quiet { border-color: var(--border-light); background: #f9fafb; }
+.taab-tone-quiet .taab-rank { color: #9ca3af; }
+.taab-tone-quiet .taab-count { color: #6b7280; }
+
+.taab-fourth { margin-bottom: 20px; }
+.taab-fourth .taab-result-card { border-style: dashed; }
+
+.taab-awards { display: flex; gap: 12px; margin-bottom: 20px; }
+.taab-award { flex: 1; display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 14px 16px; }
+.taab-award.is-revealed { animation: awardIn .5s ease-out both; }
+.taab-award-icon { font-size: 24px; line-height: 1; }
+.taab-award > div { flex: 1; }
+.taab-award-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+.taab-award-name { display: block; font-size: 16px; font-weight: 700; color: var(--text); }
+.taab-award-class { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.taab-award-count { font-size: 12px; color: var(--muted); margin-left: auto; }
+
+.taab-result-unavailable { border: 1px dashed var(--border); border-radius: 12px; background: #f9fafb; padding: 32px 20px; text-align: center; color: var(--muted); }
+
+@keyframes resultCardIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes awardIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes medalPop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+.taab-tone-gold .taab-rank-medal { animation: medalPop 1.2s ease-in-out infinite; }
+
+@media (max-width: 767px) {
+  .taab-podium { flex-direction: column; align-items: stretch; }
+  .taab-podium .taab-result-card { flex: none; }
+  .taab-awards { flex-direction: column; }
+  .taab-result-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .taab-metrics { grid-template-columns: 1fr; }
+  .taab-break-grid { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .taab-result-card.is-revealed,
+  .taab-award.is-revealed { animation: none !important; }
+  .taab-tone-gold .taab-rank-medal { animation: none !important; }
+  .taab-count[data-counted="1"] { transition: none !important; }
+}
+
+@media print {
+  .taab-result-card { break-inside: avoid; border: 1px solid #000; background: #fff; }
+  .taab-podium { display: block; }
+  .taab-awards { display: block; }
+  .taab-breakdown { display: block; }
+  .taab-breakdown summary { display: block; }
+  .notif-wrap { display: none !important; }
+}
 
 .notif-wrap { position: relative; display: flex; align-items: center; flex: none; }
 .notif-bell {

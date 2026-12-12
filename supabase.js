@@ -67,10 +67,12 @@
       taabuur: cache.taabuur || local(TAABUUR_KEY) || {},
       updated_at: new Date().toISOString()
     };
+    var payload = JSON.stringify(body);
     fetch(ENDPOINT + '?on_conflict=id', {
       method: 'POST',
       headers: headers({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-      body: JSON.stringify(body)
+      body: payload,
+      keepalive: payload.length < 60000
     }).catch(function () { /* offline writes stay in localStorage */ }).then(function () {
       inflight = false;
       if (dirty) flush();
@@ -82,6 +84,37 @@
     dirty = true;
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, 250);
+  }
+
+  function themeLocal() {
+    var db = local(SCHOOL_KEY);
+    return db && db.theme ? db.theme : null;
+  }
+
+  function adoptTheme(theme) {
+    if (!theme) return;
+    if (JSON.stringify(theme) === JSON.stringify(themeLocal())) return;
+    var db = local(SCHOOL_KEY) || {};
+    db.theme = theme;
+    save(SCHOOL_KEY, db);
+    if (cache.school) cache.school.theme = theme;
+    if (window.School && window.School.applyTheme) window.School.applyTheme(theme);
+  }
+
+  function pollTheme() {
+    if (booting || AUTOMATED) return;
+    var editing = document.querySelector('[data-view="theme"].is-active');
+    if (editing) return;
+    fetch(ENDPOINT + '?id=eq.main&select=school->theme', {
+      headers: headers(),
+      cache: 'no-store'
+    }).then(function (res) {
+      if (!res.ok) throw new Error('theme poll failed: ' + res.status);
+      return res.json();
+    }).then(function (rows) {
+      var theme = rows && rows[0] && rows[0].school ? rows[0].school.theme : null;
+      adoptTheme(theme);
+    }).catch(function () { /* offline or transient */ });
   }
 
   function boot() {
@@ -97,6 +130,9 @@
         cache.taabuur = state.taabuur;
         save(SCHOOL_KEY, state.school);
         save(TAABUUR_KEY, state.taabuur);
+        if (state.school.theme && window.School && window.School.applyTheme) {
+          window.School.applyTheme(state.school.theme);
+        }
       } else {
         cache.school = local(SCHOOL_KEY);
         cache.taabuur = local(TAABUUR_KEY);
@@ -106,7 +142,18 @@
       cache.taabuur = local(TAABUUR_KEY);
     }).then(function () {
       booting = false;
+      if (window.School && window.School.applyTheme) window.School.applyTheme();
     });
+  }
+
+  if (!AUTOMATED && typeof window !== 'undefined' && window.setInterval) {
+    window.setInterval(pollTheme, 10000);
+    window.addEventListener('pagehide', function () { flush(); });
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') flush();
+      });
+    }
   }
 
   window.SupabaseSync = {
@@ -118,7 +165,12 @@
     pushTaabuur: function (db) {
       cache.taabuur = db;
       queue();
-    }
+    },
+    adoptSchool: function (db) {
+      if (db) cache.school = db;
+    },
+    adoptTheme: adoptTheme,
+    flushNow: function () { flush(); }
   };
 
   boot();
