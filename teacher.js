@@ -59,6 +59,11 @@
     attendance: 'Mark Attendance',
     submissions: 'My Submissions',
     taabuurHome: 'Taabuur',
+    taabuurResult: 'Round Result',
+    taabuurParticipants: 'Participants',
+    taabuurSeason: 'Season',
+    taabuurXiriiriye: 'Xiriiriye',
+    taabuurNotes: 'Taabuur Notes',
     enterMarks: 'Enter Marks',
     profile: 'Profile'
   };
@@ -120,7 +125,7 @@
 
   document.getElementById('userName').textContent = teacher.name;
   document.getElementById('userRole').textContent = teacher.subject;
-  document.getElementById('userAvatar').textContent = UI.initials(teacher.name);
+  UI.paintAvatar(document.getElementById('userAvatar'), teacher.avatar);
 
   function $(id) { return document.getElementById(id); }
 
@@ -922,6 +927,28 @@
 
     var rounds = Taabuur.roundsForTeacher(teacher.id);
     var canEnter = perms.add; /* view-only sees status, never "Enter marks" (Saxitaan #4) */
+    var season = Taabuur.activeSeason();
+    $('taabSeasonName').textContent = season ? season.name : 'No active season';
+    $('taabSeasonMeta').textContent = season
+      ? (season.roundsPlanned + ' rounds planned · ' + (season.status === 'active' ? 'Active' : season.status))
+      : 'Ask the admin to create a season';
+
+    /* Taabuur dashboard stat cards */
+    var tDash = Taabuur.teacherDashboard ? Taabuur.teacherDashboard(teacher.id) : null;
+    if (tDash && tDash.ok && tDash.seasons.length) {
+      var sea = tDash.seasons[0];
+      $('tahSeason').textContent = sea.name;
+      $('tahParticipants').textContent = sea.participantCount;
+      $('tahParticipantsSub').textContent = sea.participantCount + ' unique students';
+      $('tahXiriiriye').textContent = sea.xConfirmed + ' / ' + sea.xDesignated;
+    } else {
+      $('tahSeason').textContent = '—';
+      $('tahParticipants').textContent = '0';
+      $('tahParticipantsSub').textContent = 'no active season';
+      $('tahXiriiriye').textContent = '0 / 0';
+    }
+    var noteCount = (window.School && School.listTaabuurNotes ? School.listTaabuurNotes().length : 0);
+    var tn = $('tahNotes'); if (tn) tn.textContent = noteCount;
     var box = $('taabHomeRounds');
     $('taabHomeRoundsEmpty').hidden = rounds.length > 0;
     box.innerHTML = rounds.map(function (r) {
@@ -938,20 +965,163 @@
         '</button>';
     }).join('');
 
-    var panel = $('taabHomeResultPanel');
-    if (state.resultRound) {
-      var result = Taabuur.publicRoundResult(state.resultRound);
-      if (result) {
-        panel.hidden = false;
-        $('taabHomeResultTitle').textContent = 'Round ' + result.roundNumber + ' — published result';
-        $('taabHomeResult').innerHTML = Taabuur.publishedResultHTML(result, { header: false, compact: true });
-        Taabuur.animatePublishedResult($('taabHomeResult'));
-        return;
+    /* season result card (shown when all planned rounds are published) */
+    var seasonCta = $('taabHomeSeasonCta');
+    var seasonBox = $('taabHomeSeasonResult');
+    var allPublished = season && rounds.length > 0 && rounds.every(function (r) { return r.status === 'published'; });
+    if (!seasonBox) {
+      /* element was removed by an older render; skip safely */
+    } else if (season && allPublished) {
+      var sum = Taabuur.seasonSummary(season.id);
+      seasonCta.hidden = false;
+      seasonBox.setAttribute('data-ta-season', '1');
+      seasonBox.hidden = true;
+      if (sum.ok) {
+        seasonBox.innerHTML = Taabuur.seasonResultHTML(sum);
+      } else {
+        seasonBox.innerHTML = '<div class="warn-banner">Season summary unavailable.</div>';
       }
+    } else {
+      seasonCta.hidden = true;
+      seasonBox.hidden = true;
+      seasonBox.innerHTML = '';
+      seasonBox.removeAttribute('data-ta-season');
     }
-    panel.hidden = true;
-    $('taabHomeResult').innerHTML = '';
-    Taabuur.animatePublishedResult($('taabHomeResult'));
+  }
+
+  function renderTaabResult() {
+    var result = state.resultRound ? Taabuur.publicRoundResult(state.resultRound) : null;
+    if (!result) { setView('taabuurHome'); return; }
+    var round = Taabuur.getRound(state.resultRound);
+    $('taabResultHeading').textContent = 'Round ' + result.roundNumber + ' — published result';
+    $('taabResultSub').textContent = (result.seasonName ? result.seasonName + ' · ' : '') + (result.date || '') +
+      (result.publishedAt ? ' · Published' : '');
+    var s = result.settings || {};
+    var info = [
+      ['Target time', Math.round(Number(s.targetSeconds || 0) / 60) + ' min'],
+      ['Judge max', String(s.judgeMax != null ? s.judgeMax : '—')]
+    ];
+    (round && round.criteria ? round.criteria : []).forEach(function (c) {
+      info.push([c.label, c.points + ' pts']);
+    });
+    $('taabResultInfo').innerHTML = info.map(function (pair) {
+      return '<span class="chip-check is-active"><strong>' + tesc(pair[0]) + ':</strong> ' + tesc(pair[1]) + '</span>';
+    }).join('');
+    $('taabResult').innerHTML = Taabuur.publishedResultHTML(result, {});
+    Taabuur.animatePublishedResult($('taabResult'));
+  }
+
+  /* ---------- taabuur participants (full list, no pagination) ---------- */
+
+  function renderTaabuurParticipants() {
+    var tDash = Taabuur.teacherDashboard ? Taabuur.teacherDashboard(teacher.id) : null;
+    var list = (tDash && tDash.ok && tDash.seasons.length) ? tDash.seasons[0].participants : [];
+    var total = list.length;
+
+    $('taabParticipantsHeading').textContent = 'Taabuur Participants';
+    $('taabParticipantsSub').textContent = total + ' unique students participated in Taabuur rounds this season';
+    $('taabParticipantsMeta').textContent = total + ' student' + (total !== 1 ? 's' : '');
+
+    var body = $('taabParticipantsBody');
+    if (!total) {
+      body.innerHTML = '<tr><td colspan="6">No participants yet.</td></tr>';
+    } else {
+      body.innerHTML = list.map(function (p, i) {
+        return '<tr>' +
+          '<td>' + (i + 1) + '</td>' +
+          '<td><strong>' + tesc(p.name) + '</strong></td>' +
+          '<td>' + tesc(p.className) + '</td>' +
+          '<td>' + (p.rounds ? p.rounds.join(', ') : '—') + '</td>' +
+          '<td class="num">' + p.count + '</td>' +
+          '<td class="num">' + (p.repeats || 0) + '</td>' +
+          '</tr>';
+      }).join('');
+    }
+  }
+
+  /* ---------- taabuur season page ---------- */
+  function renderTaabSeason() {
+    var season = Taabuur.activeSeason();
+    var db = Taabuur._read();
+    var box = $('taabSeasonPageBody');
+    if (!season) {
+      $('taabSeasonPageHeading').textContent = 'Season';
+      $('taabSeasonPageSub').textContent = 'No active season';
+      box.innerHTML = '<div class="empty-state"><strong>No active season</strong><span>Ask the admin to create a season.</span></div>';
+      return;
+    }
+    $('taabSeasonPageHeading').textContent = season.name;
+    $('taabSeasonPageSub').textContent =
+      (season.roundsPlanned || 0) + ' rounds planned · ' + (season.status === 'active' ? 'Active' : season.status);
+    var rounds = (db.rounds || []).filter(function (r) { return r.seasonId === season.id; });
+    var html = ['<h4>Planned rounds</h4>', '<table class="data"><thead><tr><th>#</th><th>Date</th><th>Status</th></tr></thead><tbody>'];
+    if (!rounds.length) html.push('<tr><td colspan="3">No rounds yet.</td></tr>');
+    rounds.forEach(function (r) {
+      html.push('<tr><td>' + tesc(r.roundNumber) + '</td><td>' + tesc(r.date || '') + '</td><td>' + roundBadge(r.status) + '</td></tr>');
+    });
+    html.push('</tbody></table>');
+    /* round settings / shuurudaha */
+    html.push('<h4 style="margin-top:16px">Round settings (shuurudaha)</h4>');
+    var seenSettings = {};
+    rounds.forEach(function (r) {
+      var key = JSON.stringify(r.settings || {});
+      if (!seenSettings[key]) {
+        seenSettings[key] = true;
+        var s = r.settings || {};
+        html.push('<div class="chip-row" style="margin-bottom:8px">' +
+          '<span class="chip-check">Round ' + tesc(r.roundNumber) + ': target ' +
+          tesc(Math.round(Number(s.targetSeconds || 0) / 60)) + ' min · judge max ' + tesc(s.judgeMax != null ? s.judgeMax : '—') +
+          '</span></div>');
+      }
+    });
+    if (!rounds.length) html.push('<p class="form-hint">No rounds created yet.</p>');
+    box.innerHTML = html.join('');
+  }
+
+  /* ---------- taabuur xiriiriye page ---------- */
+  function renderTaabXiriiriye() {
+    var tDash = Taabuur.teacherDashboard ? Taabuur.teacherDashboard(teacher.id) : null;
+    var sea = (tDash && tDash.ok && tDash.seasons.length) ? tDash.seasons[0] : null;
+    $('taabXiriiriyeHeading').textContent = 'Xiriiriye';
+    $('taabXiriiriyeSub').textContent = sea
+      ? sea.xConfirmed + ' of ' + sea.xDesignated + ' designated Xiriiriye confirmed (published rounds only)'
+      : 'No active season';
+    var xList = sea && sea.xList ? sea.xList : [];
+    var body = $('taabXiriiriyeBody');
+    if (!xList.length) {
+      body.innerHTML = '<tr><td colspan="5">No designated Xiriiriye in published rounds.</td></tr>';
+      return;
+    }
+    body.innerHTML = xList.map(function (x, i) {
+      return '<tr>' +
+        '<td>' + (i + 1) + '</td>' +
+        '<td><strong>' + tesc(x.name) + '</strong></td>' +
+        '<td>' + tesc(x.className) + '</td>' +
+        '<td class="num">' + tesc(x.count) + '</td>' +
+        '<td>' + tesc(x.rounds ? x.rounds.join(', ') : '—') + '</td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  /* ---------- taabuur notes page ---------- */
+  function renderTaabNotes() {
+    var notes = (window.School && School.listTaabuurNotes) ? School.listTaabuurNotes() : [];
+    $('taabNotesHeading').textContent = 'Taabuur Notes';
+    $('taabNotesSub').textContent = notes.length + ' note' + (notes.length !== 1 ? 's' : '') + ' published by the administrator';
+    var body = $('taabNotesBody');
+    if (!notes.length) {
+      body.innerHTML = '<tr><td colspan="3">No notes yet.</td></tr>';
+      return;
+    }
+    body.innerHTML = notes.map(function (n) {
+      var when = '';
+      try { when = new Date(n.createdAt).toLocaleString(); } catch (e) { when = String(n.createdAt || ''); }
+      return '<tr>' +
+        '<td>' + tesc(n.message) + '</td>' +
+        '<td>' + tesc(when) + '</td>' +
+        '<td>' + tesc(n.createdBy || 'Admin') + '</td>' +
+        '</tr>';
+    }).join('');
   }
 
   /* ---------- enter marks ---------- */
@@ -1030,9 +1200,7 @@
 
     $('emCounters').innerHTML = '<strong>' + parts.length + '</strong> participant(s) · Xiriiriye: ' +
       (xr ? '<strong>' + tesc(Taabuur._studentInfo(xr.studentId).name) + '</strong>' +
-        (xr.participated === true ? ' <span class="badge badge-green">Participated</span>' :
-          xr.participated === false ? ' <span class="badge badge-red">Did not participate</span>' :
-            ' <span class="badge badge-amber">Participation unconfirmed</span>')
+        ' <span class="badge badge-green">counted as a participant automatically</span>'
         : '<span class="hint-bad">not designated</span>') +
       ' · ' + markBadge(cr ? cr.studentMarks : 'draft');
 
@@ -1052,7 +1220,6 @@
           return '<option value="' + n + '"' + (p.rating === n ? ' selected' : '') + '>' + label + '</option>';
         }).join('') + '</select></td>' +
         '<td>' + (isX ? '<span class="badge badge-violet">Xiriiriye</span>' : '<span class="form-hint">—</span>') + '</td>' +
-        '<td>' + (p.participated === false ? '<span class="badge badge-red">No</span>' : '<span class="badge badge-green">Yes</span>') + '</td>' +
         '<td class="num"><button class="btn btn-danger" type="button" data-em-remove="' + tesc(p.studentId) + '">Remove</button></td>' +
         '</tr>';
     }).join('');
@@ -1101,15 +1268,10 @@
     box.id = 'emXiriBox';
     box.style.marginTop = '12px';
     box.innerHTML = '<strong>Xiriiriye (Coach)</strong>' +
-      '<div class="xiri-cur">Current: ' + (xr ? tesc(Taabuur._studentInfo(xr.studentId).name) :
+      '<div class="xiri-cur">Current: ' + (xr ? tesc(Taabuur._studentInfo(xr.studentId).name) +
+        ' <span class="badge badge-green">counted as a participant automatically</span>' :
         '<span class="hint-bad">not designated</span>') + '</div>' +
-      (xr ? '<div class="form-field" style="margin-top:8px"><label>Did the Xiriiriye participate?</label>' +
-        '<select class="select" id="emXPart">' +
-        '<option value=""' + (xr.participated == null ? ' selected' : '') + '>Confirm...</option>' +
-        '<option value="true"' + (xr.participated === true ? ' selected' : '') + '>Yes, participated</option>' +
-        '<option value="false"' + (xr.participated === false ? ' selected' : '') + '>No, did not participate</option>' +
-        '</select></div>' +
-        '<button class="btn btn-danger" type="button" data-em-xclear style="margin-top:8px">Clear designation</button>'
+      (xr ? '<button class="btn btn-danger" type="button" data-em-xclear style="margin-top:8px">Clear designation</button>'
         : '<p class="form-hint" style="margin-top:6px">Use “Make Xiriiriye” next to a search result. One Xiriiriye per class per round.</p>');
     var table = $('emPartsBody');
     if (table && table.parentNode && table.parentNode.parentNode && table.parentNode.parentNode.parentNode) {
@@ -1140,14 +1302,20 @@
 
     $('emCritRow').innerHTML = round.criteria.map(function (c) {
       var val = state.emCrit[c.id] || 'pending';
-      function chip(v, label, cls) {
-        return '<button class="chip-check' + (val === v ? ' is-active' : '') + '" type="button" ' +
+      function chip(v, label) {
+        var active = val === v;
+        return '<button class="chip-check' + (active ? ' is-active' : '') + '" type="button" ' +
+          'aria-pressed="' + (active ? 'true' : 'false') + '" ' +
           'data-em-crit="' + tesc(c.id) + '" data-val="' + v + '">' + label + '</button>';
       }
+      var stateLabel = val === 'fulfilled' ? 'Fulfilled' : val === 'notFulfilled' ? 'Not fulfilled' : 'Pending';
       return '<div class="crit-row">' +
         '<span style="flex:1;font-size:13.5px">' + tesc(c.label) +
         ' <span class="form-hint">(' + tesc(c.points) + ' pts)</span></span>' +
-        chip('pending', 'Pending') + chip('fulfilled', '✔ Fulfilled') + chip('notFulfilled', '✖ Not fulfilled') +
+        '<span class="crit-state" style="font-size:12px;font-weight:600;min-width:76px;text-align:right;color:' +
+        (val === 'fulfilled' ? 'var(--success, #10b981)' : val === 'notFulfilled' ? 'var(--danger, #ef4444)' : 'var(--muted)') +
+        '">' + stateLabel + '</span>' +
+        chip('fulfilled', '✔ Fulfilled') + chip('notFulfilled', '✖ Not fulfilled') +
         '</div>';
     }).join('');
 
@@ -1344,8 +1512,8 @@
       }
       var resultId = btn.getAttribute('data-ta-result');
       if (resultId) {
-        state.resultRound = state.resultRound === resultId ? '' : resultId;
-        renderTaabuurHome();
+        state.resultRound = resultId;
+        setView('taabuurResult');
       }
     });
   }
@@ -1463,13 +1631,29 @@
 
       if (btn.hasAttribute('data-em-crit')) {
         emEnsureCrit();
-        state.emCrit[btn.getAttribute('data-em-crit')] = btn.getAttribute('data-val');
+        var critVal = btn.getAttribute('data-val');
+        state.emCrit[btn.getAttribute('data-em-crit')] = critVal;
         var row = btn.closest('.crit-row');
         if (row) {
           row.querySelectorAll('[data-em-crit]').forEach(function (b) {
-            b.classList.toggle('is-active', b === btn);
+            var on = b === btn;
+            b.classList.toggle('is-active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
           });
+          var stateEl = row.querySelector('.crit-state');
+          if (stateEl) {
+            stateEl.textContent = critVal === 'fulfilled' ? 'Fulfilled' : 'Not fulfilled';
+            stateEl.style.color = critVal === 'fulfilled' ? 'var(--success, #10b981)' : 'var(--danger, #ef4444)';
+          }
         }
+        return;
+      }
+
+      if (btn.id === 'emSearchClear') {
+        state.emSearch = '';
+        var sInput = $('emSearch');
+        if (sInput) sInput.value = '';
+        renderEmHits();
         return;
       }
 
@@ -1542,19 +1726,6 @@
         saveStudentRatings([{ studentId: sid, rating: Number(t.value) }]);
         return;
       }
-      if (t.id === 'emXPart') {
-        var v = t.value;
-        if (v === '') return;
-        var flag = v === 'true';
-        saveWithReason(function (reason) {
-          return Taabuur.saveStudentMarks({
-            roundId: state.emRound,
-            classId: state.emClass,
-            xiriiriye: { participated: flag }
-          }, reason);
-        }, 'Xiriiriye participation saved');
-        return;
-      }
       if (t.hasAttribute('data-em-bs')) {
         handleRes(Taabuur.selectBestStudent(state.emRound, { studentId: t.value }), 'Best Student selected');
         renderEnterMarks();
@@ -1585,22 +1756,7 @@
   var stagedAvatar = '';
 
   function setProfileAvatar(src) {
-    var box = $('profAvatar');
-    if (!box) return;
-    if (!src) {
-      box.textContent = UI.initials(teacher.name);
-      return;
-    }
-    var img = document.createElement('img');
-    img.src = src;
-    img.alt = '';
-    img.style.width = '100%';
-    img.style.height = '100%';
-    img.style.objectFit = 'cover';
-    img.style.borderRadius = '50%';
-    img.style.display = 'block';
-    box.innerHTML = '';
-    box.appendChild(img);
+    UI.paintAvatar($('profAvatar'), src);
   }
 
   function renderProfile() {
@@ -1637,7 +1793,7 @@
     var userRoleEl = document.getElementById('userRole');
     if (userRoleEl) userRoleEl.textContent = teacher.subject;
     var userAvatarEl = document.getElementById('userAvatar');
-    if (userAvatarEl) userAvatarEl.textContent = UI.initials(teacher.name);
+    if (userAvatarEl) UI.paintAvatar(userAvatarEl, teacher.avatar);
   }
 
   var profileForm = document.getElementById('profForm');
@@ -1664,6 +1820,36 @@
     });
   }
 
+  var quickBtns = document.querySelectorAll('[data-quick]');
+  quickBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var view = btn.getAttribute('data-quick');
+      if (view && titles[view]) setView(view);
+    });
+  });
+
+  var dashNavBtns = document.querySelectorAll('[data-ta-dash]');
+  dashNavBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var kind = btn.getAttribute('data-ta-dash');
+      if (kind === 'season') setView('taabuurSeason');
+      else if (kind === 'participants') setView('taabuurParticipants');
+      else if (kind === 'xiriiriye') setView('taabuurXiriiriye');
+      else if (kind === 'notes') setView('taabuurNotes');
+    });
+  });
+
+  var seasonRevealBtn = document.querySelector('[data-ta-season-reveal]');
+  if (seasonRevealBtn) {
+    seasonRevealBtn.addEventListener('click', function () {
+      var box = $('taabHomeSeasonResult');
+      if (box) {
+        box.hidden = !box.hidden;
+        seasonRevealBtn.textContent = box.hidden ? 'Show season result' : 'Hide season result';
+      }
+    });
+  }
+
   var profilePasswordForm = document.getElementById('profPasswordForm');
   if (profilePasswordForm) {
     profilePasswordForm.addEventListener('submit', function (event) {
@@ -1687,29 +1873,11 @@
       if (!/^image\//.test(file.type)) { UI.toast('Choose an image file.', true); return; }
       var reader = new FileReader();
       reader.onload = function () {
-        var img = new Image();
-        img.onload = function () {
-          var canvas = document.createElement('canvas');
-          canvas.width = 128;
-          canvas.height = 128;
-          var ctx = canvas.getContext('2d');
-          var size = Math.min(img.width, img.height);
-          var sx = (img.width - size) / 2;
-          var sy = (img.height - size) / 2;
-          ctx.drawImage(img, sx, sy, size, size, 0, 0, 128, 128);
-          var dataUrl;
-          try {
-            dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-          } catch (err) {
-            UI.toast('Could not process that image.', true);
-            return;
-          }
-          stagedAvatar = dataUrl;
-          setProfileAvatar(dataUrl);
+        UI.openImageCrop(String(reader.result), function (cropped) {
+          stagedAvatar = cropped;
+          setProfileAvatar(cropped);
           UI.toast('Photo ready — press Save profile to apply.');
-        };
-        img.onerror = function () { UI.toast('Could not read that image.', true); };
-        img.src = String(reader.result);
+        });
       };
       reader.onerror = function () { UI.toast('Could not read that file.', true); };
       reader.readAsDataURL(file);
@@ -1730,6 +1898,11 @@
     else if (state.view === 'attendance') renderAttendanceSection();
     else if (state.view === 'submissions') renderSubmissions();
     else if (state.view === 'taabuurHome') renderTaabuurHome();
+    else if (state.view === 'taabuurResult') renderTaabResult();
+    else if (state.view === 'taabuurParticipants') renderTaabuurParticipants();
+    else if (state.view === 'taabuurSeason') renderTaabSeason();
+    else if (state.view === 'taabuurXiriiriye') renderTaabXiriiriye();
+    else if (state.view === 'taabuurNotes') renderTaabNotes();
     else if (state.view === 'enterMarks') renderEnterMarks();
     else if (state.view === 'profile') renderProfile();
   }
@@ -1746,5 +1919,25 @@
   }
 
   var initial = (window.location.hash || '').replace('#', '');
+  if (initial.indexOf('/') !== -1) {
+    var initParts = initial.split('/');
+    if (initParts[0] === 'taabuurResult' && initParts[1]) state.resultRound = initParts[1];
+    initial = initParts[0];
+  }
   setView(titles[initial] ? initial : 'overview');
+  window.addEventListener('hashchange', function () {
+    var name = (window.location.hash || '').replace('#', '');
+    if (name.indexOf('/') !== -1) {
+      var parts = name.split('/');
+      if (parts[0] === 'taabuurResult' && parts[1]) {
+        state.resultRound = parts[1];
+        if (titles['taabuurResult'] && state.view !== 'taabuurResult') setView('taabuurResult');
+        else render();
+        return;
+      }
+      name = parts[0];
+    }
+    if (name === 'taabuur') name = 'taabuurHome';
+    if (titles[name] && name !== state.view) setView(name);
+  });
 })();

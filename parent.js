@@ -74,7 +74,7 @@
   }
 
   document.getElementById('userName').textContent = session.name || 'Parent';
-  document.getElementById('userAvatar').textContent = UI.initials(session.name || 'Parent');
+  UI.paintAvatar(document.getElementById('userAvatar'), '');
 
   function $(id) { return document.getElementById(id); }
 

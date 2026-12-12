@@ -4,7 +4,7 @@
   var DB_KEY = 'gallayr_school_db_v1';
   var SESSION_KEY = 'gallayr_school_session_v1';
   var TAABUUR_DB_KEY = 'gallayr_taabuur_db_v1';
-  var DATA_VERSION = 5;
+  var DATA_VERSION = 6;
 
   var CLASSES = ['Grade 4', 'Grade 5', 'Grade 6', 'Grade 7'];
 
@@ -467,6 +467,7 @@
       attendance: [],
       activity: [],
       notifications: [],
+      taabuurNotes: [],
       theme: cloneTheme(),
       counters: { student: 0, teacher: 0, result: 0, attendance: 0, activity: 0, notification: 0 }
     };
@@ -555,6 +556,7 @@
     var db = old;
     db.dataVersion = DATA_VERSION;
     if (!Array.isArray(db.exams)) db.exams = [];
+    if (!Array.isArray(db.taabuurNotes)) db.taabuurNotes = [];
     if (!db.classes || !db.classes.length) db.classes = CLASSES.slice();
     db.admin = db.admin || { username: 'admin', password: 'admin12345', name: 'School Administrator', email: '' };
     if (db.admin.phone == null) db.admin.phone = '';
@@ -668,17 +670,34 @@
     db.notifications = db.notifications || [];
     db.counters = db.counters || {};
     if (db.counters.notification == null) db.counters.notification = 0;
+    var type = String(payload.type || 'info');
+    var title = String(payload.title || 'Notification');
+    var message = String(payload.message || '');
+    var audience = payload.audience === 'teachers' || payload.audience === 'parents' || payload.audience === 'all'
+      ? payload.audience : 'all';
+    var route = String(payload.route || '');
+    /* dedup: do not duplicate an identical unread notification still present */
+    var existing = (db.notifications || []).find(function (n) {
+      return n.type === type && n.title === title && n.message === message && n.audience === audience;
+    });
+    if (existing) {
+      existing.createdAt = new Date().toISOString();
+      existing.readBy = [];
+      existing.deletedBy = [];
+      return existing;
+    }
     db.counters.notification++;
     var item = {
       id: 'NTF' + pad(db.counters.notification, 5),
-      type: String(payload.type || 'info'),
-      title: String(payload.title || 'Notification'),
-      message: String(payload.message || ''),
-      audience: payload.audience === 'teachers' || payload.audience === 'parents' || payload.audience === 'all'
-        ? payload.audience : 'all',
+      type: type,
+      title: title,
+      message: message,
+      audience: audience,
+      route: route,
       createdAt: new Date().toISOString(),
       createdBy: payload.createdBy || 'system',
-      readBy: []
+      readBy: [],
+      deletedBy: []
     };
     db.notifications.unshift(item);
     if (db.notifications.length > 80) db.notifications.length = 80;
@@ -688,8 +707,16 @@
   function visibleNotifications(db, session) {
     var roleKey = audienceForRole(session && session.role);
     var key = notificationKey(session);
+    var teacherJoined = null;
+    if (session && session.role === 'teacher' && session.id) {
+      var t = db.teachers.filter(function (x) { return x.id === session.id; })[0];
+      teacherJoined = t && t.joined ? String(t.joined).slice(0, 10) : null;
+    }
     return (db.notifications || []).filter(function (n) {
-      return n.audience === 'all' || n.audience === roleKey;
+      if (session && session.role === 'admin') return (n.deletedBy || []).indexOf(key) === -1; /* administrator sees every audience */
+      if (n.audience !== 'all' && n.audience !== roleKey) return false;
+      if (roleKey === 'teachers' && teacherJoined && String(n.createdAt || '').slice(0, 10) < teacherJoined) return false;
+      return (n.deletedBy || []).indexOf(key) === -1;
     }).map(function (n) {
       return {
         id: n.id,
@@ -697,6 +724,7 @@
         title: n.title,
         message: n.message,
         audience: n.audience,
+        route: n.route || '',
         createdAt: n.createdAt,
         read: (n.readBy || []).indexOf(key) !== -1
       };
@@ -918,6 +946,7 @@
       db.theme = normalizeTheme(theme);
       logActivity(db, 'theme', 'Website appearance updated (' + db.theme.background.mode + ' background)', 'admin');
       if (!write(db)) return { ok: false, error: 'Browser storage is full — use a smaller background image.' };
+      if (window.SupabaseSync && window.SupabaseSync.flushNow) window.SupabaseSync.flushNow();
       School.applyTheme(db.theme);
       return { ok: true, theme: db.theme };
     },
@@ -929,6 +958,7 @@
       db.theme = cloneTheme();
       logActivity(db, 'theme', 'Appearance reset to default', 'admin');
       if (!write(db)) return { ok: false, error: 'Browser storage is full.' };
+      if (window.SupabaseSync && window.SupabaseSync.flushNow) window.SupabaseSync.flushNow();
       School.applyTheme(db.theme);
       return { ok: true, theme: db.theme };
     },
@@ -990,6 +1020,14 @@
       };
       db.students.push(student);
       logActivity(db, 'student', 'New student enrolled: ' + student.name + ' (' + student.className + ')', 'admin');
+      pushNotification(db, {
+        type: 'student',
+        title: 'New student registered',
+        message: student.name + ' has been added to class ' + student.className + '.',
+        audience: 'teachers',
+        route: 'students',
+        createdBy: 'admin'
+      });
       write(db);
       return { ok: true, student: student };
     },
@@ -1408,6 +1446,7 @@
         title: payload && payload.title,
         message: payload && payload.message,
         audience: payload && payload.audience,
+        route: payload && payload.route,
         createdBy: (s && (s.id || s.role)) || (payload && payload.createdBy) || 'system'
       });
       if (!write(db)) return { ok: false, error: 'Browser storage is full.' };
@@ -1452,6 +1491,66 @@
         n.readBy = n.readBy || [];
         if (n.readBy.indexOf(key) === -1) n.readBy.push(key);
       });
+      if (!write(db)) return { ok: false, error: 'Browser storage is full.' };
+      return { ok: true };
+    },
+
+    deleteNotification: function (id) {
+      var sess = School.session();
+      if (!sess) return { ok: false, error: 'Sign in required' };
+      var db = read();
+      var key = notificationKey(sess);
+      var item = (db.notifications || []).filter(function (n) { return n.id === id; })[0];
+      if (!item) return { ok: false, error: 'Notification not found' };
+      item.deletedBy = item.deletedBy || [];
+      if (item.deletedBy.indexOf(key) === -1) item.deletedBy.push(key);
+      if (!write(db)) return { ok: false, error: 'Browser storage is full.' };
+      return { ok: true };
+    },
+
+    listTaabuurNotes: function () {
+      var sess = School.session();
+      if (!sess) return [];
+      var db = read();
+      if (!Array.isArray(db.taabuurNotes)) db.taabuurNotes = [];
+      return db.taabuurNotes.slice().sort(function (a, b) { return (a.createdAt < b.createdAt) ? 1 : ((a.createdAt > b.createdAt) ? -1 : 0); });
+    },
+
+    addTaabuurNote: function (message) {
+      var sess = School.session();
+      if (!sess) return { ok: false, error: 'Sign in required' };
+      if (sess.role !== 'admin') return { ok: false, error: 'Only the administrator can write taabuur notes' };
+      var db = read();
+      if (!Array.isArray(db.taabuurNotes)) db.taabuurNotes = [];
+      var id = nextFreeId(db.taabuurNotes.map(function (n) { return n.id; }), 'TNT', 4);
+      var item = {
+        id: id,
+        message: String(message || '').trim(),
+        createdAt: new Date().toISOString(),
+        createdBy: sess.id || 'admin'
+      };
+      db.taabuurNotes.unshift(item);
+      pushNotification(db, {
+        type: 'note',
+        title: 'New taabuur note',
+        message: 'A new taabuur note was published by ' + (sess.id || 'admin') + ': ' + item.message,
+        audience: 'teachers',
+        route: 'taabuurNotes',
+        createdBy: sess.id || 'admin'
+      });
+      if (!write(db)) return { ok: false, error: 'Browser storage is full.' };
+      return { ok: true, note: item };
+    },
+
+    deleteTaabuurNote: function (id) {
+      var sess = School.session();
+      if (!sess) return { ok: false, error: 'Sign in required' };
+      if (sess.role !== 'admin') return { ok: false, error: 'Only the administrator can delete taabuur notes' };
+      var db = read();
+      if (!Array.isArray(db.taabuurNotes)) return { ok: false, error: 'Note not found' };
+      var before = db.taabuurNotes.length;
+      db.taabuurNotes = db.taabuurNotes.filter(function (n) { return n.id !== id; });
+      if (db.taabuurNotes.length === before) return { ok: false, error: 'Note not found' };
       if (!write(db)) return { ok: false, error: 'Browser storage is full.' };
       return { ok: true };
     },
@@ -1650,7 +1749,8 @@
           type: 'exam',
           title: 'Exam published',
           message: exam.name + ' is now open. Max score: ' + exam.maxScore + '.',
-          audience: 'all',
+          audience: 'teachers',
+          route: 'results',
           createdBy: 'admin'
         });
       }
@@ -1862,6 +1962,19 @@
   };
 
   if (typeof document !== 'undefined') School.applyTheme();
+
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('storage', function (e) {
+      if (!e || e.key !== DB_KEY || !e.newValue) return;
+      try {
+        var next = JSON.parse(e.newValue);
+        if (!next || !next.theme) return;
+        if (document.querySelector('[data-view="theme"].is-active')) return;
+        if (window.SupabaseSync && window.SupabaseSync.adoptSchool) window.SupabaseSync.adoptSchool(next);
+        School.applyTheme(next.theme);
+      } catch (err) { /* ignore malformed storage events */ }
+    });
+  }
 
   window.School = School;
 })();

@@ -604,6 +604,26 @@
     return null;
   }
 
+  /* criteria drive the totals: systemTotal = criteria sum + timeCap, roundTotal = systemTotal + judgeMax */
+  function applyCriteria(round, criteriaPayload) {
+    var norm = criteriaPayload.map(function (c, idx) {
+      return {
+        id: c.id || ('CR' + (idx + 1)),
+        label: String(c.label || '').trim(),
+        points: Number(c.points),
+        sortOrder: idx + 1
+      };
+    });
+    var sum = 0;
+    for (var i = 0; i < norm.length; i++) sum += Number(norm[i].points) || 0;
+    round.settings.systemTotal = Math.max(1, sum + Number(round.settings.timeCap || 0));
+    round.settings.roundTotal = round.settings.systemTotal + Math.max(0, Number(round.settings.judgeMax || 0));
+    var err = validateCriteria(norm, round.settings);
+    if (err) return err;
+    round.criteria = norm;
+    return null;
+  }
+
   T.listSeasons = function () {
     var db = T._read();
     return db.seasons.map(function (s) {
@@ -808,16 +828,8 @@
     if (round.status === 'draft' || round.status === 'open') {
       if (payload.settings) round.settings = normalizeSettings(payload.settings);
       if (payload.criteria) {
-        var err = validateCriteria(payload.criteria, round.settings);
+        var err = applyCriteria(round, payload.criteria);
         if (err) return T._deny(err);
-        round.criteria = payload.criteria.map(function (c, idx) {
-          return {
-            id: c.id || ('CR' + (idx + 1)),
-            label: String(c.label).trim(),
-            points: Number(c.points),
-            sortOrder: idx + 1
-          };
-        });
       }
       if (payload.date != null) round.date = String(payload.date);
     } else if (['inProgress', 'ready', 'reopened'].indexOf(round.status) !== -1) {
@@ -825,19 +837,13 @@
       if (!payload.reason) return T._deny('A reason is required to change a locked round');
       if (payload.settings) round.settings = normalizeSettings(payload.settings);
       if (payload.criteria) {
-        var err2 = validateCriteria(payload.criteria, round.settings);
+        var err2 = applyCriteria(round, payload.criteria);
         if (err2) return T._deny(err2);
-        var oldIds = {};
-        round.criteria.forEach(function (c) { oldIds[c.id] = true; });
-        round.criteria = payload.criteria.map(function (c, idx) {
-          return { id: c.id || ('CR' + (idx + 1)), label: String(c.label).trim(), points: Number(c.points), sortOrder: idx + 1 };
-        });
         /* drop criteria answers for removed criteria */
         db.criteriaResults = db.criteriaResults.filter(function (cr) {
           if (cr.roundId !== roundId) return true;
           return round.criteria.some(function (c) { return c.id === cr.criterionId; });
         });
-        void oldIds;
       }
       if (payload.date != null) round.date = String(payload.date);
       T._audit(db, s.id, 'round.setup.lockedChange', 'round', roundId, before,
@@ -1128,21 +1134,49 @@
         if (xrExist.studentId !== xStudent) {
           var xBefore = T._clone(xrExist);
           xrExist.studentId = xStudent;
-          xrExist.participated = null; /* re-confirm participation after re-designation */
+          xrExist.participated = true;
           xrExist.updatedBy = s.id;
           xrExist.updatedAt = new Date().toISOString();
           T._audit(db, s.id, 'xiriiriye.designate', 'roundClass', roundId + '/' + classId,
             xBefore, { studentId: xStudent }, '');
+          if (!db.participations.some(function (p) {
+                return p.roundId === roundId && p.classId === classId && p.studentId === xStudent;
+              })) {
+            db.participations.push({
+              id: 'TP' + T._pad(db.participations.length + 1, 5),
+              roundId: roundId,
+              classId: classId,
+              studentId: xStudent,
+              rating: null,
+              participated: true,
+              createdBy: s.id,
+              createdAt: new Date().toISOString()
+            });
+          }
         }
       } else {
         db.xiriiriye.push({
           roundId: roundId,
           classId: classId,
           studentId: xStudent,
-          participated: null,
+          participated: true,
           designatedBy: s.id,
           designatedAt: new Date().toISOString()
         });
+        if (!db.participations.some(function (p) {
+              return p.roundId === roundId && p.classId === classId && p.studentId === xStudent;
+            })) {
+          db.participations.push({
+            id: 'TP' + T._pad(db.participations.length + 1, 5),
+            roundId: roundId,
+            classId: classId,
+            studentId: xStudent,
+            rating: null,
+            participated: true,
+            createdBy: s.id,
+            createdAt: new Date().toISOString()
+          });
+        }
         T._audit(db, s.id, 'xiriiriye.designate', 'roundClass', roundId + '/' + classId,
           null, { studentId: xStudent }, '');
       }
@@ -1190,6 +1224,7 @@
     var parts = T._participationsFor(db, roundId, classId);
     if (!parts.length) return T._deny('Add at least one participating student first');
     for (var i = 0; i < parts.length; i++) {
+      if (parts[i].rating == null) continue;
       if ([1, 2, 3].indexOf(parts[i].rating) === -1) return T._deny('Every participant needs a rating');
     }
     var xr = T._xiriiriyeFor(db, roundId, classId);
@@ -1785,7 +1820,8 @@
         type: 'taabuur',
         title: 'Taabuur result published',
         message: 'Round ' + round.roundNumber + ' published. Open Taabuur to view the result.',
-        audience: 'all'
+        audience: 'teachers',
+        route: 'taabuurResult/' + roundId
       });
     }
     return committed;
@@ -1837,9 +1873,22 @@
   ];
 
   function trashSummary(entry) {
+    if (entry.season) {
+      return {
+        id: entry.id,
+        trashId: entry.trashId,
+        kind: 'season',
+        seasonId: entry.season.id,
+        seasonName: entry.season.name,
+        roundCount: entry.rounds.length,
+        deletedAt: entry.deletedAt,
+        deletedBy: entry.deletedBy
+      };
+    }
     return {
       id: entry.id,
       trashId: entry.trashId,
+      kind: 'round',
       roundId: entry.round.id,
       roundNumber: entry.round.roundNumber,
       seasonId: entry.round.seasonId,
@@ -1858,7 +1907,7 @@
     return { ok: true, items: (db.trash || []).map(trashSummary) };
   };
 
-  T.deleteRound = function (roundId) {
+  T.deleteRound = function (roundId, mode) {
     var s = T._session();
     if (!T._isAdmin(s)) return T._deny('Only the administrator can delete a round');
     var db = T._read();
@@ -1866,24 +1915,82 @@
     if (!round) return T._deny('Round not found');
     if (db.rounds.length <= 1) return T._deny('The last remaining round cannot be deleted');
 
-    db.trash = db.trash || [];
-    db.counters.trash = (db.counters.trash || 0) + 1;
-    var entry = {
-      trashId: 'TRH' + T._pad(db.counters.trash, 5),
-      deletedAt: new Date().toISOString(),
-      deletedBy: s.id,
-      round: T._clone(round)
-    };
-    TRASH_LINKS.forEach(function (key) {
-      entry[key] = (db[key] || []).filter(function (x) { return x.roundId === roundId; }).map(T._clone);
-      db[key] = (db[key] || []).filter(function (x) { return x.roundId !== roundId; });
-    });
-    db.rounds = db.rounds.filter(function (r) { return r.id !== roundId; });
-    db.trash.unshift(entry);
+    var isPurge = (mode === 'purge');
 
-    T._audit(db, s.id, 'round.delete', 'round', roundId, { status: round.status, roundNumber: round.roundNumber },
-      { trashId: entry.trashId, classResults: entry.classResults.length }, 'Moved to Recycle Bin');
-    return T._commit(db, 'Round moved to Recycle Bin with its results');
+    if (!isPurge) {
+      db.trash = db.trash || [];
+      db.counters.trash = (db.counters.trash || 0) + 1;
+      var entry = {
+        trashId: 'TRH' + T._pad(db.counters.trash, 5),
+        deletedAt: new Date().toISOString(),
+        deletedBy: s.id,
+        round: T._clone(round)
+      };
+      TRASH_LINKS.forEach(function (key) {
+        entry[key] = (db[key] || []).filter(function (x) { return x.roundId === roundId; }).map(T._clone);
+        db[key] = (db[key] || []).filter(function (x) { return x.roundId !== roundId; });
+      });
+      db.rounds = db.rounds.filter(function (r) { return r.id !== roundId; });
+      db.trash.unshift(entry);
+
+      T._audit(db, s.id, 'round.delete', 'round', roundId, { status: round.status, roundNumber: round.roundNumber },
+        { trashId: entry.trashId, classResults: entry.classResults.length }, 'Moved to Recycle Bin');
+      return T._commit(db, 'Round moved to Recycle Bin with its results');
+    } else {
+      TRASH_LINKS.forEach(function (key) {
+        db[key] = (db[key] || []).filter(function (x) { return x.roundId !== roundId; });
+      });
+      db.rounds = db.rounds.filter(function (r) { return r.id !== roundId; });
+
+      T._audit(db, s.id, 'round.purge', 'round', roundId,
+        { status: round.status, roundNumber: round.roundNumber }, null, 'Permanently deleted');
+      return T._commit(db, 'Round permanently deleted — it cannot be restored');
+    }
+  };
+
+  T.deleteSeason = function (seasonId, mode) {
+    var s = T._session();
+    if (!T._isAdmin(s)) return T._deny('Only the administrator can delete a season');
+    var db = T._read();
+    var season = db.seasons.filter(function (s) { return s.id === seasonId; })[0];
+    if (!season) return T._deny('Season not found');
+    var seasonRounds = db.rounds.filter(function (r) { return r.seasonId === seasonId; });
+    var seasonRoundIds = seasonRounds.map(function (r) { return r.id; });
+
+    var isPurge = (mode === 'purge');
+
+    if (!isPurge) {
+      db.trash = db.trash || [];
+      db.counters.trash = (db.counters.trash || 0) + 1;
+      var entry = {
+        trashId: 'TRH' + T._pad(db.counters.trash, 5),
+        deletedAt: new Date().toISOString(),
+        deletedBy: s.id,
+        season: T._clone(season),
+        rounds: seasonRounds.map(function (r) { return T._clone(r); })
+      };
+      TRASH_LINKS.forEach(function (key) {
+        entry[key] = (db[key] || []).filter(function (x) { return seasonRoundIds.indexOf(x.roundId) !== -1; }).map(T._clone);
+        db[key] = (db[key] || []).filter(function (x) { return seasonRoundIds.indexOf(x.roundId) === -1; });
+      });
+      db.rounds = db.rounds.filter(function (r) { return r.seasonId !== seasonId; });
+      db.seasons = db.seasons.filter(function (s) { return s.id !== seasonId; });
+      db.trash.unshift(entry);
+
+      T._audit(db, s.id, 'season.delete', 'season', seasonId, { name: season.name },
+        { trashId: entry.trashId, roundCount: seasonRounds.length }, 'Moved to Recycle Bin');
+      return T._commit(db, 'Season moved to Recycle Bin with its rounds');
+    } else {
+      TRASH_LINKS.forEach(function (key) {
+        db[key] = (db[key] || []).filter(function (x) { return seasonRoundIds.indexOf(x.roundId) === -1; });
+      });
+      db.rounds = db.rounds.filter(function (r) { return r.seasonId !== seasonId; });
+      db.seasons = db.seasons.filter(function (s) { return s.id !== seasonId; });
+
+      T._audit(db, s.id, 'season.purge', 'season', seasonId, { name: season.name },
+        { roundCount: seasonRounds.length }, 'Permanently deleted');
+      return T._commit(db, 'Season permanently deleted — it cannot be restored');
+    }
   };
 
   T.restoreRound = function (trashId) {
@@ -1895,6 +2002,7 @@
     db.trash.forEach(function (e, i) { if (e.trashId === trashId) idx = i; });
     if (idx === -1) return T._deny('Deleted round not found');
     var entry = db.trash[idx];
+    if (entry.season) return T._deny('Cannot restore a season entry with restoreRound');
     if (T._getRound(db, entry.round.id)) return T._deny('That round is already restored');
 
     db.rounds.push(T._clone(entry.round));
@@ -1912,6 +2020,38 @@
     T._audit(db, s.id, 'round.restore', 'round', entry.round.id,
       { trashId: trashId }, { status: entry.round.status, classResults: entry.classResults.length }, 'Restored from Recycle Bin');
     return T._commit(db, 'Round and its results restored');
+  };
+
+  T.restoreSeason = function (trashId) {
+    var s = T._session();
+    if (!T._isAdmin(s)) return T._deny('Only the administrator can restore a season');
+    var db = T._read();
+    db.trash = db.trash || [];
+    var idx = -1;
+    db.trash.forEach(function (e, i) { if (e.trashId === trashId) idx = i; });
+    if (idx === -1) return T._deny('Deleted season not found');
+    var entry = db.trash[idx];
+    if (!entry.season) return T._deny('Cannot restore a round entry with restoreSeason');
+    if (db.seasons.some(function (s) { return s.id === entry.season.id; })) return T._deny('That season is already restored');
+
+    db.seasons.push(T._clone(entry.season));
+    entry.rounds.forEach(function (r) {
+      if (!db.rounds.some(function (x) { return x.id === r.id; })) db.rounds.push(T._clone(r));
+    });
+    TRASH_LINKS.forEach(function (key) {
+      (entry[key] || []).forEach(function (row) {
+        var dup = (db[key] || []).some(function (x) {
+          return x.roundId === row.roundId && (x.classId || '') === (row.classId || '') &&
+            (x.studentId || '') === (row.studentId || '') && (x.criterionId || '') === (row.criterionId || '');
+        });
+        if (!dup) db[key].push(T._clone(row));
+      });
+    });
+    db.trash.splice(idx, 1);
+
+    T._audit(db, s.id, 'season.restore', 'season', entry.season.id,
+      { trashId: trashId }, { name: entry.season.name, roundCount: entry.rounds.length }, 'Restored from Recycle Bin');
+    return T._commit(db, 'Season and its rounds restored');
   };
 
   T.purgeRound = function (trashId) {
@@ -2208,13 +2348,30 @@
     var winners = rounds.map(function (r) {
       var bs = bestStudentRecord(db, r.id);
       var bx = bestXiriiriyeRecord(db, r.id);
+      var bsInfo = bs ? T._studentInfo(bs.studentId) : null;
+      var bxInfo = bx ? T._studentInfo(bx.studentId) : null;
       return {
         roundId: r.id,
         roundNumber: r.roundNumber,
-        bestStudent: bs && !bs.noAward ? T._studentInfo(bs.studentId) : null,
-        bestXiriiriye: bx && !bx.noAward ? T._studentInfo(bx.studentId) : null
+        bestStudent: bs && !bs.noAward ? { studentId: bs.studentId, name: bsInfo ? bsInfo.name : bs.studentId, className: bsInfo ? bsInfo.className : '' } : null,
+        bestXiriiriye: bx && !bx.noAward ? { studentId: bx.studentId, name: bxInfo ? bxInfo.name : bx.studentId, className: bxInfo ? bxInfo.className : '' } : null
       };
     });
+
+    var bsTally = {}, bxTally = {};
+    winners.forEach(function (w) {
+      if (w.bestStudent) bsTally[w.bestStudent.studentId] = (bsTally[w.bestStudent.studentId] || 0) + 1;
+      if (w.bestXiriiriye) bxTally[w.bestXiriiriye.studentId] = (bxTally[w.bestXiriiriye.studentId] || 0) + 1;
+    });
+    function seasonBest(tally) {
+      var bestId = null, bestCount = 0;
+      Object.keys(tally).forEach(function (k) { if (tally[k] > bestCount) { bestCount = tally[k]; bestId = k; } });
+      if (bestCount <= 1) return null;
+      var info = T._studentInfo(bestId);
+      return { studentId: bestId, name: info ? info.name : bestId, count: bestCount };
+    }
+    var seasonBestStudent = seasonBest(bsTally);
+    var seasonBestXiriiriye = seasonBest(bxTally);
 
     var participation = {};
     db.participations.forEach(function (p) {
@@ -2241,7 +2398,9 @@
           studentId: k, name: info.name, className: info.className,
           count: participation[k].count, rounds: participation[k].rounds
         };
-      }).sort(function (a, b) { return b.count - a.count; })
+      }).sort(function (a, b) { return b.count - a.count; }),
+      seasonBestStudent: seasonBestStudent,
+      seasonBestXiriiriye: seasonBestXiriiriye
     };
   };
 
@@ -2263,6 +2422,121 @@
       })
     };
   };
+
+  T.seasonResultHTML = function (sum) {
+    if (!sum || !sum.ok || !sum.season) return '<div>Season not found</div>';
+    var season = sum.season;
+    var publishedRounds = sum.rounds || [];
+    var totalRounds = season.roundsPlanned || publishedRounds.length;
+    var html = [];
+    html.push('<div class="season-result" id="taabSeasonResult">');
+    html.push('<h3>Season Results — ' + escHtml(season.name) + '</h3>');
+    html.push('<div class="season-meta">' +
+      '<span>Rounds played: ' + publishedRounds.length + '</span>' +
+      '<span>Scoring rule: ' + escHtml(sum.scoringRule || 'auto') + '</span>' +
+    '</div>');
+    html.push('<table class="season-class-table"><thead><tr>' +
+      '<th>Class</th><th>Score</th><th>Avg</th><th>Rank</th><th>Gold</th><th>Silver</th><th>Bronze</th><th>Absents</th>' +
+      '</tr></thead><tbody>');
+    (sum.classes || []).forEach(function (c) {
+      html.push('<tr>' +
+        '<td>' + escHtml(c.name) + '</td>' +
+        '<td class="num">' + escHtml(c.score) + '</td>' +
+        '<td class="num">' + escHtml(c.avg) + '</td>' +
+        '<td class="num">' + escHtml(c.rank) + '</td>' +
+        '<td class="num">' + escHtml(c.medals && c.medals["\uD83E\uDD47"] != null ? c.medals["\uD83E\uDD47"] : 0) + '</td>' +
+        '<td class="num">' + escHtml(c.medals && c.medals["\uD83E\uDD48"] != null ? c.medals["\uD83E\uDD48"] : 0) + '</td>' +
+        '<td class="num">' + escHtml(c.medals && c.medals["\uD83E\uDD49"] != null ? c.medals["\uD83E\uDD49"] : 0) + '</td>' +
+        '<td class="num">' + escHtml(c.absents) + '</td>' +
+        '</tr>');
+    });
+    html.push('</tbody></table>');
+    html.push('<h4>Class scores across rounds</h4>');
+    html.push('<div class="season-round-scores">');
+    (sum.rounds || []).forEach(function (r) {
+      html.push('<div class="round-score"><span>Round ' + escHtml(r.roundNumber) + '</span>' +
+        '<span>' + escHtml(r.date || '') + '</span>' +
+        '<span class="round-classes">');
+      (sum.classes || []).forEach(function (c) {
+        var rt = (c.roundTotals || []).filter(function (x) { return x.roundId === r.id; })[0];
+        var score = rt ? rt.value : '—';
+        html.push('<span>' + escHtml(c.name) + ':' + escHtml(score) + '</span>');
+      });
+      html.push('</span></div>');
+    });
+    html.push('</div>');
+    html.push('<div class="season-awards">');
+    if (sum.seasonBestStudent) {
+      html.push('<div class="award-repeat"><span>Best Student:</span>' + escHtml(sum.seasonBestStudent.name) + ' ' + sum.seasonBestStudent.count + '×</div>');
+    } else {
+      html.push('<div class="award-repeat"><span>Best Student:</span>—</div>');
+    }
+    if (sum.seasonBestXiriiriye) {
+      html.push('<div class="award-repeat"><span>Best Xiriiriye:</span>' + escHtml(sum.seasonBestXiriiriye.name) + ' ' + sum.seasonBestXiriiriye.count + '×</div>');
+    } else {
+      html.push('<div class="award-repeat"><span>Best Xiriiriye:</span>—</div>');
+    }
+    html.push('</div>');
+    html.push('</div>');
+    return html.join('');
+  };
+
+  function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  T.buildSeasonArchive = function (seasonId) {
+    var s = T._session();
+    if (!T._isAdmin(s)) return T._deny('Only the administrator can build a season archive');
+    var db = T._read();
+    var season = db.seasons.filter(function (x) { return x.id === seasonId; })[0];
+    if (!season) return T._deny('Season not found');
+    var rounds = db.rounds.filter(function (r) { return r.seasonId === seasonId; }).sort(function (a, b) { return a.roundNumber - b.roundNumber; });
+    var roundIds = rounds.map(function (r) { return r.id; });
+    var classResults = db.classResults.filter(function (cr) { return roundIds.indexOf(cr.roundId) !== -1; });
+    return {
+      format: 'gallayr-taabuur-season-archive-v1',
+      season: { id: season.id, name: season.name, scoringRule: season.scoringRule },
+      rounds: rounds.map(function (r) { return { id: r.id, roundNumber: r.roundNumber, date: r.date, status: r.status }; }),
+      classResults: classResults,
+      bestStudent: db.bestStudent.filter(function (bs) { return roundIds.indexOf(bs.roundId) !== -1; }),
+      bestXiriiriye: db.bestXiriiriye.filter(function (bx) { return roundIds.indexOf(bx.roundId) !== -1; })
+    };
+  };
+
+  T.closeSeason = function (seasonId, opts) {
+    opts = opts || {};
+    var s = T._session();
+    if (!T._isAdmin(s)) return T._deny('Only the administrator can close a season');
+    var db = T._read();
+    var season = db.seasons.filter(function (x) { return x.id === seasonId; })[0];
+    if (!season) return T._deny('Season not found');
+    if (!opts.confirmed) return T._deny('Confirm season closure');
+    var rounds = db.rounds.filter(function (r) { return r.seasonId === seasonId; });
+    var unpublished = rounds.filter(function (r) { return r.status !== 'published'; });
+    if (unpublished.length) return T._deny('All rounds must be published before closing the season');
+    var archive = T.buildSeasonArchive(seasonId);
+    if (opts.download !== false) {
+      try {
+        download('taabuur-season-' + escHtml(season.name).replace(/\s+/g, '-') + '-archive.json', JSON.stringify(archive, null, 2));
+      } catch (e) { /* download may not be available in all environments */ }
+    }
+    db.rounds = db.rounds.filter(function (r) { return r.seasonId !== seasonId; });
+    var roundIds2 = rounds.map(function (r) { return r.id; });
+    db.classResults = db.classResults.filter(function (cr) { return roundIds2.indexOf(cr.roundId) === -1; });
+    db.criteriaResults = db.criteriaResults.filter(function (cr) { return roundIds2.indexOf(cr.roundId) === -1; });
+    db.participations = db.participations.filter(function (p) { return roundIds2.indexOf(p.roundId) === -1; });
+    db.xiriiriye = db.xiriiriye.filter(function (x) { return roundIds2.indexOf(x.roundId) === -1; });
+    db.bestStudent = db.bestStudent.filter(function (bs) { return roundIds2.indexOf(bs.roundId) === -1; });
+    db.bestXiriiriye = db.bestXiriiriye.filter(function (bx) { return roundIds2.indexOf(bx.roundId) === -1; });
+    db.tieResolutions = db.tieResolutions.filter(function (t) { return roundIds2.indexOf(t.roundId) === -1; });
+    season.status = 'closed';
+    season.archivedAt = new Date().toISOString();
+    db.seasons = db.seasons.filter(function (s) { return s.id !== seasonId; });
+    T._audit(db, s.id, 'season.close', 'season', seasonId, { name: season.name },
+      { roundCount: rounds.length, archived: opts.download !== false }, 'Season closed and exported');
+    return T._commit(db, 'Season closed — results archived');
+  };
+
 
   T.setTeacherPerms = function (teacherId, perms) {
     var s = T._session();
@@ -2478,6 +2752,73 @@
   'use strict';
   var T = window.Taabuur;
 
+  /* Single source of truth for participant/xiriiriye counts — teacherDashboard
+     (Add + View teachers) and overview (admin) both call this so every surface
+     shows identical numbers (macluumaad isku mid). Scope: published rounds of
+     the given season, every class (sida view-teacher), unique students with
+     xiriiriye fallback. */
+  T.seasonParticipationStats = function (seasonId) {
+    var db = T._read();
+    var rounds = db.rounds.filter(function (r) {
+      return r.seasonId === seasonId && r.status === 'published';
+    });
+    var partMap = {}, xMap = {}, xRows = [];
+    var xDesignated = 0, xConfirmed = 0;
+    rounds.forEach(function (r) {
+      T.COMP_CLASSES.forEach(function (cc) {
+        var xr = T._xiriiriyeFor(db, r.id, cc.id);
+        var parts = T._participationsFor(db, r.id, cc.id);
+        parts.forEach(function (p) {
+          if (!partMap[p.studentId]) {
+            var info = T._studentInfo(p.studentId);
+            partMap[p.studentId] = { studentId: p.studentId, name: info.name, className: info.className, count: 0, rounds: [], repeats: 0 };
+          }
+          var entry = partMap[p.studentId];
+          if (entry.rounds.indexOf(r.roundNumber) === -1) {
+            entry.count++;
+            entry.rounds.push(r.roundNumber);
+          }
+        });
+        if (xr) {
+          xDesignated++;
+          if (xr.participated === true) xConfirmed++;
+          xRows.push({ studentId: xr.studentId, roundNumber: r.roundNumber, confirmed: xr.participated === true });
+          if (!xMap[xr.studentId]) {
+            var xinfo = T._studentInfo(xr.studentId);
+            xMap[xr.studentId] = { studentId: xr.studentId, name: xinfo.name, className: xinfo.className, count: 0, rounds: [] };
+          }
+          var xentry = xMap[xr.studentId];
+          if (xentry.rounds.indexOf(r.roundNumber) === -1) {
+            xentry.count++;
+            xentry.rounds.push(r.roundNumber);
+          }
+          if (!partMap[xr.studentId] && xr.participated === true) {
+            var pinfo = T._studentInfo(xr.studentId);
+            partMap[xr.studentId] = { studentId: xr.studentId, name: pinfo.name, className: pinfo.className, count: 1, rounds: [r.roundNumber], repeats: 0 };
+          }
+        }
+      });
+    });
+    var participants = Object.keys(partMap).map(function (k) {
+      var p = partMap[k];
+      if (p.count > 1) p.repeats = p.count - 1;
+      return p;
+    }).sort(function (a, b) { return b.count - a.count; });
+    var xList = Object.keys(xMap).map(function (k) {
+      var x = xMap[k];
+      if (x.count > 1) x.repeats = x.count - 1;
+      return x;
+    }).sort(function (a, b) { return b.count - a.count; });
+    return {
+      participants: participants,
+      participantCount: participants.length,
+      xList: xList,
+      xRows: xRows,
+      xDesignated: xDesignated,
+      xConfirmed: xConfirmed
+    };
+  };
+
   T.overview = function () {
     var s = T._session();
     if (!s) return T._deny('Not signed in');
@@ -2515,9 +2856,26 @@
       warnings.push('No teacher has the Add permission yet — grant permissions to enter marks');
     }
 
-    var participationCount = db.participations.length;
-    var xDesignated = db.xiriiriye.length;
-    var xConfirmed = db.xiriiriye.filter(function (x) { return x.participated === true; }).length;
+    /* Same counting as every teacher dashboard (T.seasonParticipationStats):
+       active season, published rounds, all classes, unique students — so the
+       admin cards/tabs always match what Add and View teachers see */
+    var stats = season ? T.seasonParticipationStats(season.id)
+      : { participants: [], participantCount: 0, xList: [], xRows: [], xDesignated: 0, xConfirmed: 0 };
+    var participationCount = stats.participantCount;
+    var participationList = stats.participants;
+    var xDesignated = stats.xDesignated;
+    var xConfirmed = stats.xConfirmed;
+
+    /* designation-level rows so the admin Xiriiriye tab rows match the card X / Y */
+    var xiriiriyeList = stats.xRows.map(function (row) {
+      var info = T._studentInfo(row.studentId);
+      return {
+        studentId: row.studentId, name: info.name, className: info.className,
+        roundNumber: row.roundNumber,
+        seasonName: season ? season.name : '',
+        confirmed: row.confirmed
+      };
+    });
 
     return {
       ok: true,
@@ -2534,8 +2892,10 @@
       publishedCount: published.length,
       openCount: open.length,
       participationCount: participationCount,
+      participationList: participationList,
       xDesignated: xDesignated,
       xConfirmed: xConfirmed,
+      xiriiriyeList: xiriiriyeList,
       warnings: warnings
     };
   };
@@ -2586,4 +2946,47 @@
       canSeeAll: T._isAdmin(s)
     };
   };
+
+  T.teacherDashboard = function (teacherId) {
+    var s = T._session();
+    if (!s) return T._deny('Not signed in');
+    var perms = T._permsFor(teacherId);
+    if (!perms.view) return T._deny('You do not have the View permission');
+    /* Counts are shared with the admin overview (T.seasonParticipationStats):
+       every teacher sees the same numbers, exactly as the View-only teacher
+       always has — macluumaad walba isku mid (issue #3) */
+    var db = T._read();
+    var seasons = db.seasons.filter(function (sea) { return sea.status === 'active'; });
+    seasons.sort(function (a, b) { return b.id.localeCompare(a.id); });
+    var outSeasons = [];
+    seasons.forEach(function (sea) {
+      var rounds = db.rounds.filter(function (r) { return r.seasonId === sea.id; });
+      var published = rounds.filter(function (r) { return r.status === 'published'; });
+      var stats = T.seasonParticipationStats(sea.id);
+      var savedRounds = [];
+      published.forEach(function (r) {
+        var roundSaved = T.COMP_CLASSES.some(function (cc) {
+          var cr = T._getClassResult(db, r.id, cc.id);
+          return Boolean(cr) && cr.status !== 'notStarted';
+        });
+        if (roundSaved) savedRounds.push(r.roundNumber);
+      });
+      outSeasons.push({
+        id: sea.id, name: sea.name, roundsPlanned: sea.roundsPlanned,
+        publishedCount: published.length,
+        participantCount: stats.participantCount,
+        participants: stats.participants,
+        xList: stats.xList,
+        xDesignated: stats.xDesignated,
+        xConfirmed: stats.xConfirmed,
+        savedRounds: savedRounds
+      });
+    });
+    return { ok: true, seasons: outSeasons };
+  };
+
+  T._compClassBySchoolClass = function (schoolClass) {
+    return T.COMP_CLASSES.filter(function (c) { return c.schoolClass === schoolClass; })[0] || null;
+  };
+
 })();

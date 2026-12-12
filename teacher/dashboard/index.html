@@ -67,7 +67,7 @@
       </button>
     </nav>
     <div class="sidebar-user">
-      <div class="avatar" id="userAvatar">T</div>
+      <div class="avatar" id="userAvatar"></div>
       <div class="who">
         <strong id="userName">Teacher</strong>
         <span id="userRole">teacher</span>
@@ -411,23 +411,152 @@
             <p>Competition rounds you are allowed to see, and published results.</p>
           </div>
         </div>
+        <div class="stat-grid">
+        <div class="stat-card" data-ta-dash="season">
+          <div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M12 17V7M7 12h10"/></svg></div>
+          <div class="stat-body"><div class="stat-value" id="tahSeason" tabindex="0">—</div><div class="stat-label">Active season</div></div>
+        </div>
+        <div class="stat-card" data-ta-dash="participants">
+          <div class="stat-icon gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 2l-1.6 5.2L2 9.2l5 3.6L8 22l3.6-3.4L22 9.2l-2.8 5.2L14 6.4z"/><path d="M12 14.4v2.4"/></svg></div>
+          <div class="stat-body"><div class="stat-value" id="tahParticipants" tabindex="0">0</div><div class="stat-label">Season participants</div><div class="stat-sub" id="tahParticipantsSub">unique students</div></div>
+        </div>
+        <div class="stat-card" data-ta-dash="xiriiriye">
+          <div class="stat-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M16 7h6M4 7h6M10 13h10"/></svg></div>
+          <div class="stat-body"><div class="stat-value" id="tahXiriiriye" tabindex="0">0</div><div class="stat-label">Xiriiriyeyaasha</div></div>
+        </div>
+        <div class="stat-card" data-ta-dash="notes">
+          <div class="stat-icon teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v3h2V5h2v2h5v3h2v2h3v2h-3v5a2 2 0 0 0 2 2h3v2h-5v-3h-2v-2h-5v-3z"/><path d="M9 18V5l12-2v13"/></svg></div>
+          <div class="stat-body"><div class="stat-value" id="tahNotes" tabindex="0">0</div><div class="stat-label">Taabuur notes</div></div>
+        </div>
+        </div>
         <div class="panel" style="margin-bottom:16px">
           <div class="panel-head"><h4>My Taabuur permissions</h4></div>
           <div class="panel-body"><div class="chip-row" id="taabHomePerms"></div></div>
         </div>
-        <div class="panel">
-          <div class="panel-head"><h4>Rounds</h4></div>
+        <div class="panel taab-season-block" id="taabSeasonBlock" style="margin-bottom:16px">
+          <div class="panel-head"><h4 id="taabSeasonName">Season</h4><span class="hint" id="taabSeasonMeta"></span></div>
           <div class="panel-body">
             <div class="round-grid" id="taabHomeRounds"></div>
+            <div style="margin-top:12px">
+              <button class="btn" type="button" data-goto="taabuurParticipants">View all participants</button>
+            </div>
+            <div id="taabHomeSeasonCta" hidden style="margin-top:12px">
+              <button class="btn btn-primary" type="button" data-ta-season-reveal>Show season result</button>
+              <div id="taabHomeSeasonResult" data-ta-season hidden></div>
+            </div>
             <div class="empty-state" id="taabHomeRoundsEmpty" hidden>
               <strong>No rounds yet</strong>
               <span>The admin creates the competition season and opens rounds.</span>
             </div>
           </div>
         </div>
-        <div class="panel" id="taabHomeResultPanel" hidden style="margin-top:16px">
-          <div class="panel-head"><h4 id="taabHomeResultTitle">Published result</h4></div>
-          <div class="panel-body flush" id="taabHomeResult"></div>
+      </section>
+
+      <!-- TAABUUR PUBLISHED RESULT (separate page) -->
+      <section class="view" data-view="taabuurResult">
+        <div class="view-head">
+          <div>
+            <h3 id="taabResultHeading">Round result</h3>
+            <p id="taabResultSub">Published result</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" data-goto="taabuurHome">← Back to Taabuur</button>
+          </div>
+        </div>
+        <div class="panel" style="margin-bottom:16px">
+          <div class="panel-head"><h4>Round info</h4><span class="hint">Admin-registered criteria and settings</span></div>
+          <div class="panel-body"><div class="chip-row" id="taabResultInfo"></div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h4>Results</h4></div>
+          <div class="panel-body flush" id="taabResult"></div>
+        </div>
+      </section>
+
+      <!-- TAABUUR PARTICIPANTS (paginated drill-down) -->
+      <section class="view" data-view="taabuurParticipants">
+        <div class="view-head">
+          <div>
+            <h3 id="taabParticipantsHeading">Taabuur Participants</h3>
+            <p id="taabParticipantsSub">Students who participated in Taabuur rounds this season</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" data-goto="taabuurHome">← Back to Taabuur</button>
+          </div>
+        </div>
+        <div class="panel" style="margin-bottom:16px">
+          <div class="panel-head"><h4>Participants</h4><span class="hint" id="taabParticipantsMeta"></span></div>
+          <div class="panel-body">
+            <div class="table-wrap">
+            <table class="data" id="taabParticipantsTable">
+              <thead><tr><th>#</th><th>Student</th><th>Class</th><th>Rounds</th><th class="num">Count</th><th class="num">Repeats</th></tr></thead>
+              <tbody id="taabParticipantsBody"></tbody>
+            </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAABUUR SEASON -->
+      <section class="view" data-view="taabuurSeason">
+        <div class="view-head">
+          <div>
+            <h3 id="taabSeasonPageHeading">Season</h3>
+            <p id="taabSeasonPageSub">Planned rounds and settings</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" data-goto="taabuurHome">← Back to Taabuur</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h4>Season detail</h4></div>
+          <div class="panel-body" id="taabSeasonPageBody"></div>
+        </div>
+      </section>
+
+      <!-- TAABUUR XIRIIRIYE -->
+      <section class="view" data-view="taabuurXiriiriye">
+        <div class="view-head">
+          <div>
+            <h3 id="taabXiriiriyeHeading">Xiriiriye</h3>
+            <p id="taabXiriiriyeSub">Designated Xiriiriye in published rounds</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" data-goto="taabuurHome">← Back to Taabuur</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h4>Xiriiriye</h4></div>
+          <div class="panel-body">
+            <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>#</th><th>Student</th><th>Class</th><th class="num">Count</th><th>Rounds</th></tr></thead>
+              <tbody id="taabXiriiriyeBody"></tbody>
+            </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAABUUR NOTES -->
+      <section class="view" data-view="taabuurNotes">
+        <div class="view-head">
+          <div>
+            <h3 id="taabNotesHeading">Taabuur Notes</h3>
+            <p id="taabNotesSub">Notes published by the administrator</p>
+          </div>
+          <div class="view-actions">
+            <button class="btn" type="button" data-goto="taabuurHome">← Back to Taabuur</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h4>Notes</h4></div>
+          <div class="panel-body">
+            <table class="data">
+              <thead><tr><th>Note</th><th>Created</th><th>By</th></tr></thead>
+              <tbody id="taabNotesBody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -475,12 +604,15 @@
           <div class="panel" data-em-panel="students">
             <div class="panel-head"><h4>Student participation</h4></div>
             <div class="panel-body">
-              <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input class="input" type="search" id="emSearch" placeholder="Search students by name or ID..."></div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input class="input" type="search" id="emSearch" placeholder="Search students by name or ID..." style="flex:1">
+                <button class="btn btn-sm" type="button" id="emSearchClear">Cancel</button>
+              </div>
               <div class="taab-list" id="emHits" style="margin-top:8px"></div>
               <p class="form-hint" id="emCounters" style="margin:10px 0"></p>
               <div class="table-wrap">
                 <table class="data">
-                  <thead><tr><th>#</th><th>Student</th><th>Rating 1–3</th><th>Xiriiriye</th><th>Participated</th><th></th></tr></thead>
+                  <thead><tr><th>#</th><th>Student</th><th>Rating 1–3</th><th>Xiriiriye</th><th></th></tr></thead>
                   <tbody id="emPartsBody"></tbody>
                 </table>
               </div>
@@ -575,7 +707,7 @@
             <div class="panel-head"><h4>Account details</h4></div>
             <div class="panel-body">
               <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px">
-                <div class="avatar" id="profAvatar" style="width:84px;height:84px;font-size:26px;flex:none">T</div>
+                <div class="avatar" id="profAvatar" style="width:84px;height:84px;font-size:26px;flex:none"></div>
                 <div>
                   <label class="btn" for="profAvatarFile">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>

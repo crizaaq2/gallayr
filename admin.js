@@ -101,6 +101,7 @@
 
   var userName = document.getElementById('userName');
   if (userName) userName.textContent = session.name || 'Admin';
+  UI.paintAvatar(document.getElementById('userAvatar'), readAdminAccount().avatar);
 
   /* ================= modal ================= */
   var overlay = document.getElementById('modalOverlay');
@@ -1549,15 +1550,15 @@
     });
   }
 
-  function openRoundDetail(roundId) {
+  function openRoundDetail(roundId, tab) {
     state.roundId = roundId;
-    state.roundTab = 'setup';
+    state.roundTab = tab || 'setup';
     if (trSection) {
       trSection.querySelectorAll('[data-rtab]').forEach(function (t) {
-        t.classList.toggle('is-active', t.getAttribute('data-rtab') === 'setup');
+        t.classList.toggle('is-active', t.getAttribute('data-rtab') === state.roundTab);
       });
       trSection.querySelectorAll('[data-rpanel]').forEach(function (panel) {
-        panel.hidden = panel.getAttribute('data-rpanel') !== 'setup';
+        panel.hidden = panel.getAttribute('data-rpanel') !== state.roundTab;
       });
     }
     setView('taabuurRound');
@@ -1577,10 +1578,10 @@
       : '<button class="btn btn-primary" type="button" data-action="new-season">＋ New Season</button>';
 
     var stats = '<div class="stat-grid">' +
-      statCard('blue', ov.season ? ov.season.name : 'No season', 'Active season') +
-      statCard('green', ov.publishedCount + ' / ' + ov.rounds.length, 'Rounds published') +
-      statCard('violet', String(ov.participationCount), 'Student participations') +
-      statCard('amber', ov.xConfirmed + ' / ' + (ov.xDesignated || 0), 'Xiriiriyeyaasha xaqiijiyay') +
+      statCard('blue', ov.season ? ov.season.name : 'No season', 'Active season', 'goto-seasons') +
+      statCard('green', ov.publishedCount + ' / ' + ov.rounds.length, 'Rounds published', 'goto-seasons') +
+      statCard('violet', String(ov.participationCount), 'Season participants', 'goto-ta-participants') +
+      statCard('amber', ov.xConfirmed + ' / ' + (ov.xDesignated || 0), 'Xiriiriyeyaasha', 'goto-ta-xiriiriye') +
       '</div>';
 
     var warnings = ov.warnings.length
@@ -1624,10 +1625,55 @@
     host.innerHTML = stats + warnings + roundsHtml + current;
   }
 
-  function statCard(color, value, label) {
-    return '<div class="stat-card"><div class="stat-icon ' + color + '">' +
+  function statCard(color, value, label, action) {
+    var act = action ? ' data-action="' + action + '"' : '';
+    return '<div class="stat-card"' + act + '><div class="stat-icon ' + color + '">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4Z"/></svg></div>' +
       '<div class="stat-body"><div class="stat-value">' + UI.esc(value) + '</div><div class="stat-label">' + UI.esc(label) + '</div></div></div>';
+  }
+
+  function renderTaabParticipants() {
+    var host = $('taabParticipants');
+    if (!host) return;
+    var ov = Taabuur.overview();
+    if (!ov.ok) { host.innerHTML = emptyBox(ov.error || 'Unavailable'); return; }
+    var list = ov.participationList || [];
+    var rows = list.map(function (p, i) {
+      return '<tr><td>' + (i + 1) + '</td>' +
+        '<td><strong>' + UI.esc(p.name) + '</strong></td>' +
+        '<td>' + UI.esc(p.className || '—') + '</td>' +
+        '<td>' + (p.rounds && p.rounds.length ? UI.esc(p.rounds.join(', ')) : '—') + '</td>' +
+        '<td class="num">' + (p.count == null ? '—' : p.count) + '</td>' +
+        '<td class="num">' + (p.repeats || 0) + '</td></tr>';
+    }).join('');
+    host.innerHTML = '<div class="panel" style="margin-bottom:16px"><div class="panel-head">' +
+      '<h4>Season participants (' + ov.participationCount + ')</h4>' +
+      '<span class="hint">Same list the teachers see — unique students, published rounds</span></div>' +
+      '<div class="panel-body flush"><div class="table-wrap"><table class="data">' +
+      '<thead><tr><th>#</th><th>Student</th><th>Class</th><th>Rounds</th><th class="num">Count</th><th class="num">Repeats</th></tr></thead>' +
+      '<tbody>' + (rows || '<tr><td colspan="6">No participants yet.</td></tr>') + '</tbody></table></div></div></div>';
+  }
+
+  function renderTaabXiriiriye() {
+    var host = $('taabXiriiriye');
+    if (!host) return;
+    var ov = Taabuur.overview();
+    if (!ov.ok) { host.innerHTML = emptyBox(ov.error || 'Unavailable'); return; }
+    var list = ov.xiriiriyeList || [];
+    var rows = list.map(function (x, i) {
+      return '<tr><td>' + (i + 1) + '</td>' +
+        '<td><strong>' + UI.esc(x.name) + '</strong></td>' +
+        '<td>' + UI.esc(x.className || '—') + '</td>' +
+        '<td>' + UI.esc(x.seasonName || '—') + '</td>' +
+        '<td>' + (x.roundNumber == null ? '—' : 'Round ' + x.roundNumber) + '</td>' +
+        '<td>' + (x.confirmed ? '<span class="chip-check is-active">✓ confirmed</span>' : '<span class="badge badge-gray">not confirmed</span>') + '</td></tr>';
+    }).join('');
+    host.innerHTML = '<div class="panel" style="margin-bottom:16px"><div class="panel-head">' +
+      '<h4>Xiriiriyeyaasha (' + ov.xConfirmed + ' of ' + ov.xDesignated + ' confirmed)</h4>' +
+      '<span class="hint">Designated in published rounds this season — same counts as teachers</span></div>' +
+      '<div class="panel-body flush"><div class="table-wrap"><table class="data">' +
+      '<thead><tr><th>#</th><th>Student</th><th>Class</th><th>Season</th><th>Round</th><th>Confirmed</th></tr></thead>' +
+      '<tbody>' + (rows || '<tr><td colspan="6">No xiriiriye designated yet.</td></tr>') + '</tbody></table></div></div></div>';
   }
 
   /* ---------- seasons ---------- */
@@ -1652,7 +1698,10 @@
             '<button class="btn btn-sm" type="button" data-action="export-season" data-season="' + s.id + '">CSV</button> ' +
             (s.status === 'active'
               ? '<button class="btn btn-sm" type="button" data-action="edit-season" data-season="' + s.id + '">Edit</button> ' +
-                '<button class="btn btn-sm btn-danger" type="button" data-action="archive-season" data-season="' + s.id + '">Archive</button>'
+                '<button class="btn btn-sm btn-danger" type="button" data-action="archive-season" data-season="' + s.id + '">Archive</button> '
+              : '') +
+            (session.role === 'admin'
+              ? '<button class="btn btn-sm btn-danger" type="button" data-action="delete-season" data-season="' + s.id + '" title="Delete season">🗑</button>'
               : '') +
             '</td></tr>';
         }).join('') + '</tbody></table></div></div>'
@@ -1668,12 +1717,9 @@
         field('Rounds planned', s.roundsPlanned) +
         field('Round total', s.settings.roundTotal) +
         field('Judge max', s.settings.judgeMax) +
-        field('System total', s.settings.systemTotal) +
         field('Target time', Math.round(s.settings.targetSeconds / 60) + ' min') +
         field('Overtime rate', s.settings.overRate + ' /min') +
         field('Undertime rate', s.settings.underRate + ' /min') +
-        field('Grace', s.settings.graceSeconds + 's') +
-        field('Time cap', s.settings.timeCap) +
         '</div></div></div>';
     }
 
@@ -1804,10 +1850,19 @@
       return;
     }
     host.innerHTML = '<div class="panel"><div class="panel-head"><h4>Taabuur Recycle Bin</h4>' +
-      '<span class="hint">' + res.items.length + ' deleted round(s)</span></div>' +
+      '<span class="hint">' + res.items.length + ' deleted item(s)</span></div>' +
       '<div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr>' +
-      '<th>Round</th><th>Date</th><th>Status</th><th class="num">Class results</th><th>Deleted</th><th>Actions</th>' +
+      '<th>Item</th><th>Date</th><th>Status</th><th class="num">Class results</th><th>Deleted</th><th>Actions</th>' +
       '</tr></thead><tbody>' + res.items.map(function (it) {
+        if (it.kind === 'season') {
+          return '<tr>' +
+            '<td><strong>Season: ' + UI.esc(it.name) + '</strong> <span style="font-size:12px;color:var(--muted)">(' + UI.esc(it.roundCount) + ' rounds)</span></td>' +
+            '<td>—</td><td><span class="badge badge-gray">Season</span></td><td class="num">—</td>' +
+            '<td style="font-size:12px">' + UI.esc((it.deletedAt || '').slice(0, 16).replace('T', ' ')) + '</td>' +
+            '<td><button class="btn btn-sm" type="button" data-action="restore-season" data-trash="' + UI.esc(it.trashId) + '">Restore</button> ' +
+            '<button class="btn btn-sm btn-danger" type="button" data-action="purge-round" data-trash="' + UI.esc(it.trashId) + '">Delete forever</button></td>' +
+            '</tr>';
+        }
         return '<tr>' +
           '<td><strong>Round ' + UI.esc(it.roundNumber) + '</strong></td>' +
           '<td>' + UI.esc(it.date || '—') + '</td>' +
@@ -1824,9 +1879,58 @@
   function renderTaabuur() {
     if (state.taabTab === 'overview') renderTaabOverview();
     else if (state.taabTab === 'seasons') renderTaabSeasons();
+    else if (state.taabTab === 'participants') renderTaabParticipants();
+    else if (state.taabTab === 'xiriiriye') renderTaabXiriiriye();
     else if (state.taabTab === 'perms') renderTaabPerms();
     else if (state.taabTab === 'audit') renderTaabAudit();
+    else if (state.taabTab === 'notes') renderTaabNotes();
     else if (state.taabTab === 'trash') renderTaabTrash();
+  }
+
+  function renderTaabNotes() {
+    var host = $('taabNotesPanel');
+    if (!host) return;
+    var notes = (window.School && School.listTaabuurNotes) ? School.listTaabuurNotes() : [];
+    var rows = notes.map(function (n) {
+      var when = '';
+      try { when = new Date(n.createdAt).toLocaleString(); } catch (e) { when = String(n.createdAt || ''); }
+      return '<tr>' +
+        '<td>' + UI.esc(n.message) + '</td>' +
+        '<td>' + UI.esc(when) + '</td>' +
+        '<td>' + UI.esc(n.createdBy || 'admin') + '</td>' +
+        '<td class="num"><button class="btn btn-sm btn-danger" type="button" data-del-note="' + UI.esc(n.id) + '">Delete</button></td>' +
+        '</tr>';
+    }).join('');
+    host.innerHTML = '<div class="panel" style="margin-bottom:16px"><div class="panel-head">' +
+      '<h4>Add note</h4><span class="hint">Published to every teacher’s Taabuur notes</span></div>' +
+      '<div class="panel-body"><div class="toolbar">' +
+      '<input class="input" id="taabNoteMsg" placeholder="Note message…" style="flex:1;min-width:240px">' +
+      '<button class="btn btn-primary" type="button" data-add-note>Add note</button>' +
+      '</div></div></div>' +
+      '<div class="panel"><div class="panel-head"><h4>Notes (' + notes.length + ')</h4></div>' +
+      '<div class="panel-body flush"><div class="table-wrap"><table class="data">' +
+      '<thead><tr><th>Note</th><th>Created</th><th>By</th><th class="num">Action</th></tr></thead>' +
+      '<tbody>' + (rows || '<tr><td colspan="4">No notes yet.</td></tr>') + '</tbody>' +
+      '</table></div></div></div>';
+
+    var addBtn = host.querySelector('[data-add-note]');
+    if (addBtn) addBtn.addEventListener('click', function () {
+      var msg = ($('taabNoteMsg') || {}).value || '';
+      msg = String(msg).trim();
+      if (!msg) { UI.toast('Write a note first.', true); return; }
+      var res = School.addTaabuurNote ? School.addTaabuurNote(msg) : { ok: false, error: 'Not available' };
+      if (!res.ok) { UI.toast(res.error, true); return; }
+      UI.toast('Note published');
+      renderTaabNotes();
+    });
+    host.querySelectorAll('[data-del-note]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var res = School.deleteTaabuurNote ? School.deleteTaabuurNote(btn.getAttribute('data-del-note')) : { ok: false, error: 'Not available' };
+        if (!res.ok) { UI.toast(res.error, true); return; }
+        UI.toast('Note deleted');
+        renderTaabNotes();
+      });
+    });
   }
 
   /* ---------- round detail ---------- */
@@ -1899,11 +2003,7 @@
         '<div class="form-field"><label>Target time (minutes)</label><input class="input" type="number" min="1" id="trTarget" value="' + Math.round(round.settings.targetSeconds / 60) + '"' + (locked ? ' disabled' : '') + '></div>' +
         '<div class="form-field"><label>Overtime rate (pts/min)</label><input class="input" type="number" step="0.1" min="0" id="trOver" value="' + round.settings.overRate + '"' + (locked ? ' disabled' : '') + '></div>' +
         '<div class="form-field"><label>Undertime rate (pts/min)</label><input class="input" type="number" step="0.1" min="0" id="trUnder" value="' + round.settings.underRate + '"' + (locked ? ' disabled' : '') + '></div>' +
-        '<div class="form-field"><label>Grace (seconds)</label><input class="input" type="number" min="0" id="trGrace" value="' + round.settings.graceSeconds + '"' + (locked ? ' disabled' : '') + '></div>' +
-        '<div class="form-field"><label>Time cap (points)</label><input class="input" type="number" min="0" id="trCap" value="' + round.settings.timeCap + '"' + (locked ? ' disabled' : '') + '></div>' +
-        '<div class="form-field"><label>Round total</label><input class="input" type="number" min="1" id="trTotal" value="' + round.settings.roundTotal + '"' + (locked ? ' disabled' : '') + '></div>' +
         '<div class="form-field"><label>Judge max</label><input class="input" type="number" min="1" id="trJudge" value="' + round.settings.judgeMax + '"' + (locked ? ' disabled' : '') + '></div>' +
-        '<div class="form-field"><label>System total</label><input class="input" type="number" min="1" id="trSystem" value="' + round.settings.systemTotal + '"' + (locked ? ' disabled' : '') + '></div>' +
         (locked ? '<div class="form-field full"><label>Reason for change <span class="req">*</span></label><input class="input" id="trReason" placeholder="Required when the round is locked"></div>' : '') +
         '</div></div></div>';
     }
@@ -1911,7 +2011,7 @@
     var criteriaHtml = isAdmin ? '<div class="panel" style="margin-bottom:16px"><div class="panel-head">' +
       '<h4>Criteria (' + round.criteria.length + ')</h4>' +
       '<span class="hint ' + (valid ? '' : 'hint-bad') + '">' +
-      (valid ? '✓ ' + sumCrit + ' + cap ' + round.settings.timeCap + ' = system total ' + round.settings.systemTotal
+      (valid ? '✓ ' + sumCrit + ' points · system total ' + round.settings.systemTotal + ' · round total ' + round.settings.roundTotal
              : UI.esc(Taabuur.validateRoundSetup(round))) + '</span></div>' +
       '<div class="panel-body"><div id="trCriteria">' + round.criteria.map(function (c, i) {
         return '<div class="crit-row" data-idx="' + i + '">' +
@@ -1922,40 +2022,11 @@
           '</div>';
       }).join('') + '</div>' +
       (locked ? '' : '<div style="display:flex;gap:8px;margin-top:10px">' +
-        '<button class="btn btn-sm" type="button" data-action="add-criterion"' + (round.criteria.length >= 4 ? ' disabled' : '') + '>＋ Criterion</button>' +
+        '<button class="btn btn-sm" type="button" data-action="add-criterion"' + (round.criteria.length >= 7 ? ' disabled' : '') + '>＋ Criterion</button>' +
         '<button class="btn btn-primary btn-sm" type="button" data-action="save-setup">Save setup</button></div>') +
       '</div></div>' : '';
 
-    /* xiriiriye + finalizer */
-    var db = Taabuur._read();
-    var xHtml = '<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h4>Xiriiriyeyaasha fasallada</h4>' +
-      '<span class="hint">Hal Xiriiriye oo fasal kasta · waa in laga xaqiijiyo ka-qaybgalka</span></div><div class="panel-body">' +
-      '<div class="xiri-grid">' + Taabuur.COMP_CLASSES.map(function (cc) {
-        var xr = Taabuur._xiriiriyeFor(db, round.id, cc.id);
-        var st = xr ? Taabuur._studentInfo(xr.studentId) : null;
-        var parts = Taabuur._participationsFor(db, round.id, cc.id);
-        var participated = xr ? (xr.participated === true || parts.some(function (p) { return p.studentId === xr.studentId; })
-          ? true : (xr.participated === false ? false : null)) : null;
-        return '<div class="xiri-card" data-class="' + cc.id + '">' +
-          '<strong>' + UI.esc(cc.name) + '</strong>' +
-          (st ? '<div class="xiri-cur">' + UI.esc(st.name) +
-            (participated === true ? ' <span class="badge badge-green">ka qaybgalay</span>'
-              : participated === false ? ' <span class="badge badge-red">ma soo bandhigin</span>'
-              : ' <span class="badge badge-amber">xaqiiji</span>') + '</div>'
-            : '<div class="xiri-cur"><span class="badge badge-gray">Lama magacaabin</span></div>') +
-          '<div class="toolbar" style="margin-top:8px">' +
-          '<div class="search"><input class="input" type="search" data-xsearch="' + cc.id + '" placeholder="Search student…"></div></div>' +
-          '<div class="xiri-results" id="xres-' + cc.id + '"></div>' +
-          (xr ? '<div class="toolbar" style="margin-top:8px">' +
-            '<select class="select" data-xpart="' + cc.id + '" style="max-width:100%">' +
-            '<option value=""' + (participated == null ? ' selected' : '') + '>Participation: Sugaya</option>' +
-            '<option value="true"' + (participated === true ? ' selected' : '') + '>Ka qaybgalay ✓</option>' +
-            '<option value="false"' + (participated === false ? ' selected' : '') + '>Ma soo bandhigin ✗</option>' +
-            '</select>' +
-            '<button class="btn btn-sm btn-danger" type="button" data-action="clear-x" data-class="' + cc.id + '">Clear</button></div>' : '') +
-          '</div>';
-      }).join('') + '</div></div></div>';
-
+    /* finalizer */
     var finalizerHtml = '';
     if (isAdmin) {
       var permsRes = Taabuur.listTeacherPerms();
@@ -1973,7 +2044,7 @@
         '</div></div></div>';
     }
 
-    host.innerHTML = settingsForm + criteriaHtml + xHtml + finalizerHtml;
+    host.innerHTML = settingsForm + criteriaHtml + finalizerHtml;
   }
 
   function renderTrMonitor(round) {
@@ -2147,15 +2218,12 @@
   function readSetupForm() {
     var settings = null;
     if ($('trTarget')) {
+      /* graceSeconds/timeCap/systemTotal/roundTotal are derived server-side — not admin inputs */
       settings = {
         targetSeconds: Math.max(1, Number($('trTarget').value) || 15) * 60,
         overRate: Number($('trOver').value),
         underRate: Number($('trUnder').value),
-        graceSeconds: Number($('trGrace').value),
-        timeCap: Number($('trCap').value),
-        roundTotal: Number($('trTotal').value),
-        judgeMax: Number($('trJudge').value),
-        systemTotal: Number($('trSystem').value)
+        judgeMax: Number($('trJudge').value)
       };
     }
     var criteria = [];
@@ -2184,6 +2252,10 @@
       openRoundDetail(btn.getAttribute('data-round'));
     } else if (action === 'goto-seasons') {
       switchTaabTab('seasons');
+    } else if (action === 'goto-ta-participants') {
+      switchTaabTab('participants');
+    } else if (action === 'goto-ta-xiriiriye') {
+      switchTaabTab('xiriiriye');
     } else if (action === 'new-season') {
       openModal('New Season',
         '<div class="form-grid">' +
@@ -2192,14 +2264,10 @@
         '<div class="form-field"><label>Rounds</label><input class="input" type="number" name="roundsPlanned" min="1" max="30" value="6"></div>' +
         '<div class="form-field"><label>Scoring rule</label><select class="select" name="scoringRule">' +
         '<option value="auto">Auto</option><option value="sum">Sum</option><option value="normalized">Normalized</option></select></div>' +
-        '<div class="form-field"><label>Round total</label><input class="input" type="number" name="roundTotal" value="30"></div>' +
         '<div class="form-field"><label>Judge max</label><input class="input" type="number" name="judgeMax" value="5"></div>' +
-        '<div class="form-field"><label>System total</label><input class="input" type="number" name="systemTotal" value="25"></div>' +
         '<div class="form-field"><label>Target (min)</label><input class="input" type="number" name="targetMin" value="15"></div>' +
         '<div class="form-field"><label>Overtime rate</label><input class="input" type="number" step="0.1" name="overRate" value="1"></div>' +
         '<div class="form-field"><label>Undertime rate</label><input class="input" type="number" step="0.1" name="underRate" value="0.5"></div>' +
-        '<div class="form-field"><label>Grace (s)</label><input class="input" type="number" name="graceSeconds" value="0"></div>' +
-        '<div class="form-field"><label>Time cap</label><input class="input" type="number" name="timeCap" value="4"></div>' +
         '</div>',
         function (fd) {
           var res = Taabuur.createSeason({
@@ -2207,10 +2275,9 @@
             roundsPlanned: Number(fd.get('roundsPlanned')),
             scoringRule: fd.get('scoringRule'),
             settings: {
-              roundTotal: Number(fd.get('roundTotal')), judgeMax: Number(fd.get('judgeMax')),
-              systemTotal: Number(fd.get('systemTotal')), targetSeconds: Number(fd.get('targetMin')) * 60,
-              overRate: Number(fd.get('overRate')), underRate: Number(fd.get('underRate')),
-              graceSeconds: Number(fd.get('graceSeconds')), timeCap: Number(fd.get('timeCap'))
+              judgeMax: Number(fd.get('judgeMax')),
+              targetSeconds: Number(fd.get('targetMin')) * 60,
+              overRate: Number(fd.get('overRate')), underRate: Number(fd.get('underRate'))
             }
           });
           if (!res.ok) return UI.toast(res.error, true);
@@ -2251,6 +2318,28 @@
           closeModal();
           renderTaabSeasons();
         }, 'Archive', true);
+    } else if (action === 'delete-season') {
+      var delSid = btn.getAttribute('data-season');
+      var delSeason = Taabuur._read().seasons.filter(function (x) { return x.id === delSid; })[0];
+      if (!delSeason) return;
+      var delRoundCount = Taabuur._read().rounds.filter(function (r) { return r.seasonId === delSid; }).length;
+      openModal('Delete season — ' + delSeason.name,
+        '<p>Delete <strong>' + UI.esc(delSeason.name) + '</strong> and its <strong>' + delRoundCount +
+        ' round(s)</strong> with all results?</p>' +
+        '<div class="form-field"><label>Choice</label><select class="select" name="mode">' +
+        '<option value="purge" selected>Delete forever — cannot be undone</option>' +
+        '<option value="trash">Move to Recycle Bin — restorable later</option>' +
+        '</select></div>' +
+        '<p class="form-hint">Recycle Bin keeps a restorable copy until you choose “Delete forever” there.</p>',
+        function (fd) {
+          var mode = fd.get('mode') === 'trash' ? 'trash' : 'purge';
+          var res = Taabuur.deleteSeason(delSid, mode);
+          if (!res.ok) return UI.toast(res.error, true);
+          closeModal();
+          UI.toast(res.message || 'Season deleted');
+          state.seasonSummaryId = null;
+          renderTaabSeasons();
+        }, 'Delete season');
     } else if (action === 'view-summary') {
       state.seasonSummaryId = btn.getAttribute('data-season');
       renderTaabSeasons();
@@ -2298,10 +2387,19 @@
       if (!rRestore.ok) return UI.toast(rRestore.error, true);
       UI.toast(rRestore.message || 'Round restored with its results');
       renderTaabTrash();
+    } else if (action === 'restore-season') {
+      var rsSeason = Taabuur.restoreSeason(btn.getAttribute('data-trash'));
+      if (!rsSeason.ok) return UI.toast(rsSeason.error, true);
+      UI.toast(rsSeason.message || 'Season restored with its rounds');
+      renderTaabTrash();
     } else if (action === 'purge-round') {
       var purgeId = btn.getAttribute('data-trash');
+      var purgeList = Taabuur.listTrash();
+      var purgeItem = (purgeList.ok ? purgeList.items : []).filter(function (x) { return x.trashId === purgeId; })[0];
+      var purgeIsSeason = purgeItem && purgeItem.kind === 'season';
       openModal('Delete forever',
-        '<p>This permanently removes the round and <strong>all of its results</strong>. It <strong>cannot be restored</strong> afterwards.</p>' +
+        '<p>This permanently removes the ' + (purgeIsSeason ? 'season and <strong>all of its rounds and results</strong>' : 'round and <strong>all of its results</strong>') +
+        '. It <strong>cannot be restored</strong> afterwards.</p>' +
         '<p class="form-hint">Use this only for test data you no longer need.</p>',
         function () {
           var rPurge = Taabuur.purgeRound(purgeId);
@@ -2313,42 +2411,13 @@
     }
   });
 
-  /* xiriiriye search input */
-  taabSection.addEventListener('input', function (event) {
-    var input = event.target.closest('[data-xsearch]');
-    if (!input || !state.roundId) return;
-    var classId = input.getAttribute('data-xsearch');
-    var q = input.value.trim();
-    var box = $('xres-' + classId);
-    if (!box) return;
-    if (q.length < 1) { box.innerHTML = ''; return; }
-    var res = Taabuur.searchStudents(state.roundId, classId, q);
-    if (!res.ok) { box.innerHTML = '<span class="hint">' + UI.esc(res.error) + '</span>'; return; }
-    box.innerHTML = res.students.length
-      ? res.students.map(function (s) {
-          return '<button class="xiri-hit" type="button" data-action="designate-x" data-class="' + classId + '" data-student="' + s.id + '">' +
-            UI.esc(s.name) + ' <span style="color:var(--muted);font-size:11px">' + UI.esc(s.id) + '</span></button>';
-        }).join('')
-      : '<span class="hint">Student not found — la xiriir Admin si ardayga loo diiwaangeliyo.</span>';
-  });
-
-  /* change events: finalizer + xiriiriye participation */
+  /* change events: finalizer */
   taabSection.addEventListener('change', function (event) {
     var t = event.target;
     if (t.id === 'trFinalizer' && state.roundId) {
       var res = Taabuur.setFinalizer(state.roundId, t.value || null);
       if (!res.ok) return UI.toast(res.error, true);
       UI.toast(t.value ? 'Finalizer assigned' : 'Finalizer cleared');
-    } else if (t.hasAttribute && t.hasAttribute('data-xpart') && state.roundId) {
-      var classId = t.getAttribute('data-xpart');
-      var val = t.value === '' ? null : t.value === 'true';
-      if (val == null) return;
-      saveWithReason(function (reason) {
-        return Taabuur.saveStudentMarks({
-          roundId: state.roundId, classId: classId, ratings: [],
-          xiriiriye: { participated: val }
-        }, reason);
-      }, 'Confirm Xiriiriye participation');
     }
   });
 
@@ -2367,7 +2436,7 @@
       renderTaabuurRound();
     } else if (action === 'add-criterion') {
       var box = $('trCriteria');
-      if (!box || box.querySelectorAll('.crit-row').length >= 4) return;
+      if (!box || box.querySelectorAll('.crit-row').length >= 7) return;
       var idx = box.querySelectorAll('.crit-row').length + 1;
       var row = document.createElement('div');
       row.className = 'crit-row';
@@ -2377,7 +2446,7 @@
         '<button class="icon-button" type="button" data-action="del-criterion" title="Remove">✕</button>';
       box.appendChild(row);
       var addBtn = trSection.querySelector('[data-action="add-criterion"]');
-      if (addBtn && box.querySelectorAll('.crit-row').length >= 4) addBtn.disabled = true;
+      if (addBtn && box.querySelectorAll('.crit-row').length >= 7) addBtn.disabled = true;
     } else if (action === 'del-criterion') {
       var critBox = $('trCriteria');
       if (!critBox) return;
@@ -2395,18 +2464,6 @@
       if (!r2.ok) return UI.toast(r2.error, true);
       UI.toast('Round closed');
       renderTaabuurRound();
-    } else if (action === 'designate-x') {
-      var res3 = Taabuur.setXiriiriye({
-        roundId: roundId, classId: btn.getAttribute('data-class'), studentId: btn.getAttribute('data-student')
-      });
-      if (!res3.ok) return UI.toast(res3.error, true);
-      UI.toast('Xiriiriye designated');
-      renderTrSetup(Taabuur.getRound(roundId));
-    } else if (action === 'clear-x') {
-      var r4 = Taabuur.clearXiriiriye(roundId, btn.getAttribute('data-class'));
-      if (!r4.ok) return UI.toast(r4.error, true);
-      UI.toast('Xiriiriye cleared');
-      renderTrSetup(Taabuur.getRound(roundId));
     } else if (action === 'mark-absent') {
       var cid = btn.getAttribute('data-class');
       openModal('Mark ' + compName(cid) + ' Absent',
@@ -2496,18 +2553,28 @@
     } else if (action === 'delete-round') {
       var delRound = Taabuur.getRound(roundId);
       openModal('Delete round ' + (delRound ? delRound.roundNumber : ''),
-        '<p>The round and <strong>all of its results</strong> move to the Taabuur Recycle Bin. You can restore them from there, or delete them forever.</p>' +
-        '<p class="form-hint">Nothing is erased until you choose “Delete forever” in the Recycle Bin.</p>',
-        function () {
-          var res = Taabuur.deleteRound(roundId);
+        '<p>Delete Round ' + (delRound ? delRound.roundNumber : '') + ' and <strong>all of its results</strong>?</p>' +
+        '<div class="form-field"><label>Choice</label><select class="select" name="mode">' +
+        '<option value="purge" selected>Delete forever — cannot be undone</option>' +
+        '<option value="trash">Move to Recycle Bin — restorable later</option>' +
+        '</select></div>' +
+        '<p class="form-hint">Recycle Bin keeps a restorable copy until you choose “Delete forever” there.</p>',
+        function (fd) {
+          var mode = fd.get('mode') === 'trash' ? 'trash' : 'purge';
+          var res = Taabuur.deleteRound(roundId, mode);
           if (!res.ok) return UI.toast(res.error, true);
           closeModal();
-          UI.toast(res.message || 'Round moved to Recycle Bin');
+          UI.toast(res.message || 'Round deleted');
           state.roundId = null;
-          state.taabTab = 'trash';
-          setView('taabuur');
-          switchTaabTab('trash');
-        }, 'Move to Recycle Bin');
+          if (mode === 'trash') {
+            state.taabTab = 'trash';
+            setView('taabuur');
+            switchTaabTab('trash');
+          } else {
+            setView('taabuur');
+            switchTaabTab('overview');
+          }
+        }, 'Delete round');
     } else if (action === 'export-round') {
       var e1 = Taabuur.exportRoundCSV(roundId);
       if (!e1.ok) UI.toast(e1.error, true); else UI.toast('CSV downloaded');
@@ -2539,17 +2606,7 @@
   }
 
   function paintProfileAvatar() {
-    var el = $('profileAvatar');
-    if (!el) return;
-    if (profileAvatar) {
-      el.style.backgroundImage = 'url("' + profileAvatar + '")';
-      el.style.backgroundSize = 'cover';
-      el.style.backgroundPosition = 'center';
-      el.textContent = '';
-    } else {
-      el.style.backgroundImage = '';
-      el.textContent = UI.initials($('profName') && $('profName').value ? $('profName').value : 'Admin');
-    }
+    UI.paintAvatar($('profileAvatar'), profileAvatar);
   }
 
   function renderProfile() {
@@ -2575,27 +2632,11 @@
       if (!/^image\//.test(file.type)) { UI.toast('Choose an image file.', true); return; }
       var reader = new FileReader();
       reader.onload = function () {
-        var img = new Image();
-        img.onload = function () {
-          var side = Math.min(img.width, img.height);
-          var sx = Math.round((img.width - side) / 2);
-          var sy = Math.round((img.height - side) / 2);
-          var canvas = document.createElement('canvas');
-          canvas.width = 128;
-          canvas.height = 128;
-          var ctx = canvas.getContext('2d');
-          ctx.drawImage(img, sx, sy, side, side, 0, 0, 128, 128);
-          try {
-            profileAvatar = canvas.toDataURL('image/jpeg', 0.8);
-          } catch (e) {
-            UI.toast('Could not process that image.', true);
-            return;
-          }
+        UI.openImageCrop(String(reader.result), function (cropped) {
+          profileAvatar = cropped;
           paintProfileAvatar();
           UI.toast('Photo ready — press Save profile.');
-        };
-        img.onerror = function () { UI.toast('Could not read that image.', true); };
-        img.src = String(reader.result);
+        });
       };
       reader.onerror = function () { UI.toast('Could not read that file.', true); };
       reader.readAsDataURL(file);
@@ -2618,6 +2659,7 @@
       profileLoaded = false;
       renderProfile();
       if (userName) userName.textContent = res.admin.name || 'Admin';
+      UI.paintAvatar(document.getElementById('userAvatar'), res.admin.avatar);
       if (session) session.name = res.admin.name || session.name;
       UI.toast('Profile saved.');
     });
@@ -2743,8 +2785,28 @@
   /* ================= boot ================= */
   window.addEventListener('hashchange', function () {
     var name = (window.location.hash || '').replace('#', '');
-    if (titles[name] && name !== state.view) setView(name);
+    var parts = name.split('/');
+    var view = parts[0];
+    var param = parts.slice(1).join('/');
+    if (view === 'taabuurResult' && param) {
+      openRoundDetail(param, 'published');
+      return;
+    }
+    if (view === 'taabuurNotes') {
+      setView('taabuur');
+      switchTaabTab('notes');
+      return;
+    }
+    if (titles[view] && view !== state.view) setView(view);
   });
   var initial = (window.location.hash || '').replace('#', '');
-  setView(titles[initial] ? initial : 'overview');
+  var initialParts = initial.split('/');
+  if (initialParts[0] === 'taabuurResult' && initialParts[1]) {
+    openRoundDetail(initialParts.slice(1).join('/'), 'published');
+  } else if (initialParts[0] === 'taabuurNotes') {
+    setView('taabuur');
+    switchTaabTab('notes');
+  } else {
+    setView(titles[initial] ? initial : 'overview');
+  }
 })();

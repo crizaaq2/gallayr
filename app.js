@@ -141,6 +141,124 @@
       return ((parts[0] || '').charAt(0) + (parts[1] || '').charAt(0)).toUpperCase() || '?';
     },
 
+    personIcon: function () {
+      return '<svg viewBox="0 0 24 24" width="60%" height="60%" fill="currentColor" aria-hidden="true" focusable="false">' +
+        '<circle cx="12" cy="7.6" r="3.8"/>' +
+        '<path d="M4.5 20.5c0-3.7 3.4-6.2 7.5-6.2s7.5 2.5 7.5 6.2v.5h-15z"/>' +
+        '</svg>';
+    },
+
+    paintAvatar: function (el, src) {
+      if (!el) return;
+      if (src) {
+        el.style.backgroundImage = 'url("' + src + '")';
+        el.style.backgroundSize = 'cover';
+        el.style.backgroundPosition = 'center';
+        el.textContent = '';
+      } else {
+        el.style.backgroundImage = '';
+        el.innerHTML = UI.personIcon();
+      }
+    },
+
+    openImageCrop: function (dataUrl, onDone) {
+      var VP = 240;
+      var img = new Image();
+      img.onload = function () {
+        var natW = img.naturalWidth, natH = img.naturalHeight;
+        if (!natW || !natH) { UI.toast('Could not read that image.', true); return; }
+        var z0 = VP / Math.min(natW, natH);
+        var z = z0, x = 0, y = 0;
+
+        var overlay = document.createElement('div');
+        overlay.className = 'modal-overlay';
+        overlay.innerHTML =
+          '<div class="modal" style="max-width:340px">' +
+          '<div class="modal-head"><h4>Crop photo</h4></div>' +
+          '<div class="modal-body">' +
+          '<div id="cropVp" style="position:relative;width:' + VP + 'px;height:' + VP + 'px;max-width:100%;margin:0 auto;overflow:hidden;border-radius:12px;background:#111;touch-action:none;cursor:grab"></div>' +
+          '<label style="display:block;margin-top:12px;font-size:12.5px;color:var(--muted)">Zoom' +
+          '<input type="range" id="cropZoom" min="100" max="400" value="100" style="width:100%"></label>' +
+          '<p class="form-hint" style="margin-top:6px">Drag the image to position it inside the square.</p>' +
+          '</div>' +
+          '<div class="modal-foot">' +
+          '<button class="btn" type="button" id="cropCancel">Cancel</button>' +
+          '<button class="btn btn-primary" type="button" id="cropUse">Use photo</button>' +
+          '</div></div>';
+        document.body.appendChild(overlay);
+
+        var vp = overlay.querySelector('#cropVp');
+        img.draggable = false;
+        img.style.position = 'absolute';
+        img.style.maxWidth = 'none';
+        img.style.userSelect = 'none';
+        img.style.pointerEvents = 'none';
+        vp.appendChild(img);
+
+        var slider = overlay.querySelector('#cropZoom');
+
+        function apply() {
+          var w = natW * z, h = natH * z;
+          x = Math.min(0, Math.max(VP - w, x));
+          y = Math.min(0, Math.max(VP - h, y));
+          img.style.width = Math.round(w) + 'px';
+          img.style.height = Math.round(h) + 'px';
+          img.style.left = Math.round(x) + 'px';
+          img.style.top = Math.round(y) + 'px';
+        }
+        x = (VP - natW * z) / 2;
+        y = (VP - natH * z) / 2;
+        apply();
+
+        slider.addEventListener('input', function () {
+          var oldZ = z;
+          z = z0 * (Number(slider.value) / 100);
+          var cx = (VP / 2 - x) / oldZ;
+          var cy = (VP / 2 - y) / oldZ;
+          x = VP / 2 - cx * z;
+          y = VP / 2 - cy * z;
+          apply();
+        });
+
+        var dragging = false, px = 0, py = 0;
+        vp.addEventListener('pointerdown', function (e) {
+          dragging = true; px = e.clientX; py = e.clientY;
+          try { vp.setPointerCapture(e.pointerId); } catch (err) { /* capture optional */ }
+          vp.style.cursor = 'grabbing';
+        });
+        vp.addEventListener('pointermove', function (e) {
+          if (!dragging) return;
+          x += e.clientX - px; y += e.clientY - py;
+          px = e.clientX; py = e.clientY;
+          apply();
+        });
+        function endDrag() { dragging = false; vp.style.cursor = 'grab'; }
+        vp.addEventListener('pointerup', endDrag);
+        vp.addEventListener('pointercancel', endDrag);
+
+        function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+        overlay.querySelector('#cropCancel').addEventListener('click', close);
+        overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+        overlay.querySelector('#cropUse').addEventListener('click', function () {
+          var sx = -x / z, sy = -y / z, sw = VP / z, sh = VP / z;
+          var canvas = document.createElement('canvas');
+          canvas.width = 128;
+          canvas.height = 128;
+          var ctx = canvas.getContext('2d');
+          try {
+            ctx.drawImage(img, sx, sy, sw, sh, 0, 0, 128, 128);
+            var out = canvas.toDataURL('image/jpeg', 0.8);
+            close();
+            onDone(out);
+          } catch (err) {
+            UI.toast('Could not process that image.', true);
+          }
+        });
+      };
+      img.onerror = function () { UI.toast('Could not read that image.', true); };
+      img.src = dataUrl;
+    },
+
     redirect: function (path) {
       var target = path;
       if (target.charAt(0) === '/') {
@@ -297,11 +415,13 @@
         }
         empty.hidden = true;
         list.innerHTML = items.map(function (n) {
-          return '<div class="notif-item' + (n.read ? '' : ' unread') + '" data-notif-id="' + UI.esc(n.id) + '">' +
+          var nav = n.route ? ' data-notif-goto="' + UI.esc(n.route) + '"' : '';
+          return '<div class="notif-item' + (n.read ? '' : ' unread') + '" data-notif-id="' + UI.esc(n.id) + '"' + nav + '>' +
             '<div class="notif-title">' + UI.esc(n.title || 'Notification') + '</div>' +
             '<div class="notif-body">' + UI.esc(n.message || n.body || '') + '</div>' +
             '<div class="notif-time">' + UI.esc(UI.timeAgo(n.createdAt || n.time || n.date)) + '</div>' +
             (!n.read ? '<button type="button" class="btn btn-sm btn-ghost" data-notif-read="' + UI.esc(n.id) + '">Mark read</button>' : '') +
+            '<button type="button" class="btn btn-sm btn-ghost" data-notif-delete="' + UI.esc(n.id) + '">Delete</button>' +
             '</div>';
         }).join('');
       }
@@ -321,11 +441,27 @@
 
       list.addEventListener('click', function (e) {
         var readBtn = e.target.closest('[data-notif-read]');
+        var delBtn = e.target.closest('[data-notif-delete]');
         var item = e.target.closest('[data-notif-id]');
-        var id = readBtn ? readBtn.getAttribute('data-notif-read') : (item ? item.getAttribute('data-notif-id') : null);
+        var id = readBtn ? readBtn.getAttribute('data-notif-read') : (delBtn ? delBtn.getAttribute('data-notif-delete') : (item ? item.getAttribute('data-notif-id') : null));
+        if (delBtn && id) {
+          e.stopPropagation();
+          if (School.deleteNotification) School.deleteNotification(id);
+          renderNotifications();
+          return;
+        }
         if (!id || !School.markNotificationRead) return;
         School.markNotificationRead(id);
         renderNotifications();
+        if (item && item.getAttribute('data-notif-goto')) {
+          var target = '#' + item.getAttribute('data-notif-goto');
+          if (window.location.hash === target) {
+            /* same-hash tap: hashchange will not fire — re-dispatch it */
+            window.dispatchEvent(new Event('hashchange'));
+          } else {
+            window.location.hash = target;
+          }
+        }
       });
 
       wrap.querySelector('[data-notif-mark-all]').addEventListener('click', function (e) {
