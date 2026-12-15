@@ -135,18 +135,38 @@ D1 taabuurHome exactly 4 cards · D2 Option A (published-only) · D3 notes in `d
 
 ---
 
-## 8. GitHub — **MA DHAMAYSTIRAN** ⏳
+## 8. GitHub — ✅ **DHAMAYSTIRAN** (2026-12-15)
 
-- **Xaalad:** folder-kan **git repo maaha** (`git status` → fatal: not a git repository). `gh` CLI lama helin, credentials (`~/.git-credentials`, `GITHUB_TOKEN`, `gh auth`) **ma jiraan**.
-- **Waxa la rabo:** code-ka u push/geli repo GitHub jira + update samee.
-- **Waxa u baahan:** (1) **repo URL** (e.g. `https://github.com/<user>/<repo>.git`), (2) **auth** (PAT token ama SSH key). Kadibna:
+- **Repo:** `crizaaq2/gallayr` (magacii hore `gallayr-school` waa la **rename**-gareeyay — `df7898d` → `5c00297`).
+- **Website (GitHub Pages):** https://crizaaq2.github.io/gallayr/
+- **Sida update loo sameeyo** (clone + beddel + push):
 ```bash
-cd "/root/Craft Anything/gallayr-ekulmis-com"
-git init && git remote add origin <URL>
-git add -A && git commit -m "fix: teacher profile quick actions removed; table fixes; taabuur"
-git pull --rebase origin <branch>   # haddii repo horay u jiray
-git push -u origin <branch>
+cd /tmp/opencode && rm -rf gallayr-school
+export T="<TOKEN>"   # ← ka akhri SECRETS.local.md
+H="Authorization: Basic $(printf 'x-access-token:%s' "$T" | base64 -w0)"
+git -c http.extraHeader="$H" clone https://github.com/crizaaq2/gallayr.git
+# beddel file-yada, kadib:
+cd gallayr-school && git add -A && git -c user.name=crizaaq2 -c user.email=crizaaq2@users.noreply.github.com commit -m "..."
+git -c http.extraHeader="$H" push origin main
+unset T H
 ```
+- **Digniin:** Bearer auth git HTTPS **ma shaqayno** — Basic (`x-access-token`) isticmaal.
+- Pages: `status: built` — push kadib daqiiqado gudahood wuu isuupdateayaa.
+
+---
+
+## 🔑 KEY-ADA / SECRETS — **HAL FAYL** ⭐
+
+**Dhammaan key-ada (GitHub PAT, Supabase, logins, chrome) waxay ku jiraan:**
+
+```
+/root/Craft Anything/gallayr-ekulmis-com/app/SECRETS.local.md
+```
+
+AI cusub: **akhri faylkaas** → dhammaan key-ada halkaas bay ku jiraan — meel kale u eegin.
+- `SECRETS.local.md` **LOCAL kaliya** — ha loo gudbin `src/`, `dist/`, `Copy website/`, ama GitHub (repo public yahay, key-ka waa la qaadan karaa).
+- `HANDOVER.md` (kan) wuxuu ku qoraa kaliya **halka laga helo** — isaguna wuu public ah yahay.
+- App logins (`admin`/`teacher123`/`parent123`) way ku jiraan `SECRETS.local.md`.
 
 ---
 
@@ -165,6 +185,7 @@ git push -u origin <branch>
 │   ├── tests/test-taabuur.js           (361/0)
 │   ├── tests/e2e/taabuur-smoke.js      (145/0, needs :8080 + chrome)
 │   ├── DECISIONS.md, GUIDE-Taabuur.md, README.md, SUGGESTIONS.md
+│   ├── SECRETS.local.md      ← 🔑 DHAMMAAN KEY-ADA (LOCAL kaliya, ha push!)
 │   └── HANDOVER.md           ← faylkan
 /mnt/sdcard/opencode-work/Copy website/   ← DELIVERED + server root (10100/8080)
 /tmp/py10100.log, /tmp/py8080.log         ← server logs
