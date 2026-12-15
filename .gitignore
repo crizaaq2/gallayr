@@ -3,3 +3,6 @@ node_modules/
 Key*_*.txt
 Screenshot_*.jpg
 .DS_Store
+
+# Secrets — never publish
+SECRETS.local.md
