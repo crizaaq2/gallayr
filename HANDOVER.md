@@ -192,3 +192,16 @@ AI cusub: **akhri faylkaas** → dhammaan key-ada halkaas bay ku jiraan — meel
 ```
 
 **Test scripts-ka hore ee `/tmp/opencode/` — ha ku tiirsan, kuwan `app/tests/` waa kuwa rasmiiga ah.**
+
+## 10. Taabuur APK (Capacitor + GitHub Actions) — 2026-12-18
+
+**App**: Taabuur — offline-first Android app (login dhammaan roles, galitaanka xogta offline, auto-sync Supabase `app_state` sida online lagu galay; taariikhda galitaanka asalka ah waa la ilaaliyaa).
+
+- **Package**: `com.gallayr.taabuur` · **Name**: Taabuur · Teal `#0D9488` + amber `#F59E0B`
+- **Meesha**: `taabuur-app/` (repo root) — web/ (index.html, css/app.css, js/app.js, js/core/{supabase,store,taabuur}.js), tests/, android/ (Capacitor 9.2.0), package.json, capacitor.config.json
+- **Xeerarka systemka**: store.js + taabuur.js byte-identical (ha beddelin) — computeClass/rankClasses/finalSubmit waa la ilaaliyaa
+- **Tests**: `node --check web/js/app.js && node --check web/js/core/supabase.js` + `node tests/test-sync.js` (81/0) + `node tests/test-taabuur.js` (361/0) + CDP flows p3 (31), p4 (36), p5 (32) ALL_PASS
+- **Build APK**: GitHub Actions `.github/workflows/apk.yml` (ubuntu-latest, Node 24, Java 17, `npm ci` → `cap sync` → `gradlew assembleRelease`) — artifact `taabuur-release-apk`
+- **Secrets (GitHub repo)**: `ANDROID_KEYSTORE_B64` (base64 keystore), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` — keystore-ka local-only wuu ku jiraa `taabuur-app/.secrets/` (gitignored) + `app/SECRETS.local.md`
+- **Daaritaanka**: APK-ka ka soo dejiso Actions artifact-ka, ku shub telefoonka; marka ugu horreysa internet ayuu u baahan yahay (bootstrap), kadib fully offline
+- **Looma baahna Android SDK local-ka** — dhammaan build-ka CI-ga ayuu ku dhacaa (host-ka waa aarch64, CI waa x64)
