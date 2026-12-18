@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "taabuur-app/**"
+      - ".github/workflows/apk.yml"
   workflow_dispatch:
 
 jobs:
