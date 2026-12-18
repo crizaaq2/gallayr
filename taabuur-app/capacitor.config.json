@@ -1,0 +1,12 @@
+{
+  "appId": "com.gallayr.taabuur",
+  "appName": "Taabuur",
+  "webDir": "web",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#ffffff"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
