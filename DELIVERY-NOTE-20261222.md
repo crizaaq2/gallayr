@@ -107,3 +107,33 @@ CUSUB-0920, CUSUB-NAS, FIX, SYNC-FIX — these lack push sanitize and can re-upl
 - Stale sweep: **27+ core copies OK, 0 stale** (`sanitizeForPush`/`markGone`/`gone:` present everywhere).
 - Unit matrix: official **373+99**, app **373+99**, all **0 failed**.
 - GitHub android `assets/public` not in repo (gitignored) — APK built from local System Website assets only. No secrets in repo (`ghp_` search = 0).
+
+## Second wipe + per-document flush fix (2026-12-22, later)
+
+### Incident
+- **When:** 2026-12-22T14:26:44Z (after earlier restore at 03:36:36Z)
+- **What:** `taabuur.seasons` wiped to `[]`; rounds/participations 0; SEA0002 gone; `gone` 11 survived; school intact (91 students)
+- **Cause:** root `supabase.js` `flush()` compared combined `max(school.updatedAt, taabuur.updatedAt)` then pushed **both** docs. Newer school edit + empty/stale local taabuur → empty seasons overwrote cloud.
+
+### Fix (website only — APK NOT rebuilt per user)
+- `dirtySchool` / `dirtyTaabuur` tracked separately
+- `flush()` includes only dirty docs; school edit never sends `taabuur`
+- `cloudWinsDoc()`: cloud wins if newer; equal-ts richer seasons; **or** local `seasons=[]` while cloud has live seasons not in local `gone` (blocks empty wipe even if local timestamp is newer)
+- Delete-last-season still pushes (empty + tombstone in `gone`)
+- Root `supabase.js` 15742 B; `cloudWinsDoc`/`dirtySchool` present
+
+### Restore
+- POST 2026-12-22T14:46:51Z from backup
+- Cloud: SEA0002 WAREEGGA 2AAD active; RND0007–RND0012; participations 4; gone 11
+- Backup: `backups/WAREEGGA-2AAD-restored-20261222T144651Z.json`
+
+### Tests
+- site-flush: **21 passed, 0 failed**
+- official test-taabuur: **373 passed, 0 failed**
+- official test-sync: **99 passed, 0 failed**
+- cloud re-GET: VERDICT OK
+
+### APK note
+- `/sdcard/Download/Taabuur-TOMBSTONE.apk` still has combined flush in packaged assets
+- User directive: **do not rebuild**; app pulls restored cloud data
+- Future APK builds must pick up fixed `supabase.js` from official `app/src`

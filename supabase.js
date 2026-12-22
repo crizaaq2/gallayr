@@ -17,8 +17,14 @@
   var timer = null;
   var inflight = false;
   var dirty = false;
+  var dirtySchool = false;
+  var dirtyTaabuur = false;
   var writeGen = 0;
   var SYNC_KEY = 'gallayr_site_sync_v1';
+
+  function syncDirty() {
+    dirty = dirtySchool || dirtyTaabuur;
+  }
 
   function loadSyncState() {
     try {
@@ -26,7 +32,14 @@
       if (!raw) return;
       var s = JSON.parse(raw);
       if (s && s.v === 1) {
-        dirty = !!s.dirty;
+        if (typeof s.dirtySchool === 'boolean' || typeof s.dirtyTaabuur === 'boolean') {
+          dirtySchool = !!s.dirtySchool;
+          dirtyTaabuur = !!s.dirtyTaabuur;
+        } else {
+          dirtySchool = !!s.dirty;
+          dirtyTaabuur = !!s.dirty;
+        }
+        syncDirty();
         writeGen = s.writeGen || 0;
       }
     } catch (e) { /* ignore */ }
@@ -34,9 +47,12 @@
 
   function persistSyncState() {
     try {
+      syncDirty();
       localStorage.setItem(SYNC_KEY, JSON.stringify({
         v: 1,
         dirty: dirty,
+        dirtySchool: dirtySchool,
+        dirtyTaabuur: dirtyTaabuur,
         writeGen: writeGen
       }));
     } catch (e) { /* ignore */ }
@@ -206,39 +222,97 @@
     return out;
   }
 
+  /* Per-document: never push a stale/empty local doc over a newer/richer cloud doc.
+     Extra: even when local.updatedAt is newer, refuse to replace cloud seasons that
+     local has not tombstoned (blocks empty-array wipe after a school-only edit). */
+  function cloudWinsDoc(localDoc, cloudDoc) {
+    if (!cloudDoc) return false;
+    if (!localDoc) return true;
+    var l = docAt(localDoc);
+    var c = docAt(cloudDoc);
+    if (c > l) return true;
+    var ls = (localDoc.seasons && localDoc.seasons.length) || 0;
+    var cs = (cloudDoc.seasons && cloudDoc.seasons.length) || 0;
+    if (ls === 0 && cs > 0) {
+      var gone = collectGoneIds(localDoc);
+      var cloudHasLive = false;
+      var seasons = cloudDoc.seasons || [];
+      for (var i = 0; i < seasons.length; i++) {
+        var s = seasons[i];
+        if (s && s.id != null && !gone[String(s.id)]) {
+          cloudHasLive = true;
+          break;
+        }
+      }
+      if (cloudHasLive) return true;
+    }
+    if (c < l) return false;
+    /* equal timestamps: cloud wins if it holds seasons local lacks */
+    return cs > ls;
+  }
+
+  function adoptCloudSchool(cloudSchool, localSchool) {
+    var next = schoolWithLocalPassword(cloudSchool, localSchool);
+    if (next) {
+      next = applyGone(next);
+      cache.school = next;
+      save(SCHOOL_KEY, next);
+    }
+  }
+
+  function adoptCloudTaabuur(cloudTaabuur) {
+    if (cloudTaabuur == null) return;
+    var next = applyGone(cloudTaabuur);
+    cache.taabuur = next;
+    save(TAABUUR_KEY, next);
+  }
+
   function flush() {
-    if (booting || AUTOMATED || inflight || !dirty) return;
+    if (booting || AUTOMATED || inflight || !(dirtySchool || dirtyTaabuur)) return;
     inflight = true;
     var genAtStart = writeGen;
     var localSchool = cache.school || local(SCHOOL_KEY);
     var localTaabuur = cache.taabuur || local(TAABUUR_KEY);
-    /* Refuse to push stale local over a strictly newer cloud document */
     pull().then(function (state) {
-      if (state && freshness(state.school, state.taabuur) > freshness(localSchool, localTaabuur)) {
-        /* cloud is newer → adopt it, drop this stale push */
-        var next = schoolWithLocalPassword(state.school, localSchool);
-        if (next) {
-          next = applyGone(next);
-          cache.school = next;
-          save(SCHOOL_KEY, next);
+      var cloudSchool = state && state.school;
+      var cloudTaabuur = state ? state.taabuur : null;
+      var body = { id: 'main', updated_at: new Date().toISOString() };
+      var anyPush = false;
+      var clearSchool = false;
+      var clearTaabuur = false;
+
+      if (dirtySchool) {
+        if (cloudWinsDoc(localSchool, cloudSchool)) {
+          adoptCloudSchool(cloudSchool, localSchool);
+          clearSchool = true;
+        } else {
+          body.school = sanitizeForPush(localSchool, cloudSchool);
+          anyPush = true;
+          clearSchool = true;
         }
-        if (state.taabuur != null) {
-          state.taabuur = applyGone(state.taabuur);
-          cache.taabuur = state.taabuur;
-          save(TAABUUR_KEY, state.taabuur);
+      }
+
+      if (dirtyTaabuur) {
+        if (cloudWinsDoc(localTaabuur, cloudTaabuur)) {
+          adoptCloudTaabuur(cloudTaabuur);
+          clearTaabuur = true;
+        } else {
+          body.taabuur = sanitizeForPush(localTaabuur, cloudTaabuur);
+          anyPush = true;
+          clearTaabuur = true;
         }
+      }
+
+      if (!anyPush) {
         if (writeGen === genAtStart) {
-          dirty = false;
+          if (clearSchool) dirtySchool = false;
+          if (clearTaabuur) dirtyTaabuur = false;
+          syncDirty();
           persistSyncState();
         }
         return;
       }
-      var body = {
-        id: 'main',
-        school: sanitizeForPush(localSchool, state && state.school),
-        taabuur: sanitizeForPush(localTaabuur, state && state.taabuur),
-        updated_at: new Date().toISOString()
-      };
+
       var payload = JSON.stringify(body);
       return fetch(ENDPOINT + '?on_conflict=id', {
         method: 'POST',
@@ -248,23 +322,31 @@
       }).then(function (res) {
         if (!res.ok) throw new Error('Supabase write failed: ' + res.status);
         if (writeGen === genAtStart) {
-          dirty = false;
+          if (clearSchool) dirtySchool = false;
+          if (clearTaabuur) dirtyTaabuur = false;
+          syncDirty();
           persistSyncState();
         }
       });
     }).catch(function () {
-      dirty = true;
+      syncDirty();
       persistSyncState();
     }).then(function () {
       inflight = false;
-      if (dirty) flush();
+      if (dirtySchool || dirtyTaabuur) flush();
     });
   }
 
-  function queue() {
+  function queue(which) {
     if (booting || AUTOMATED) return;
     writeGen++;
-    dirty = true;
+    if (which === 'school') dirtySchool = true;
+    else if (which === 'taabuur') dirtyTaabuur = true;
+    else {
+      dirtySchool = true;
+      dirtyTaabuur = true;
+    }
+    syncDirty();
     persistSyncState();
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, 250);
@@ -313,41 +395,54 @@
       var localSchool = local(SCHOOL_KEY);
       var localTaabuur = local(TAABUUR_KEY);
       if (state && state.school) {
-        var cloudAt = freshness(state.school, state.taabuur);
-        var localAt = freshness(localSchool, localTaabuur);
-        var nextSchool = schoolWithLocalPassword(state.school, localSchool);
-        if (dirty && localSchool && localAt >= cloudAt) {
-          /* pending local edits that are at least as fresh as cloud → keep local */
+        var cloudSchool = state.school;
+        var cloudTaabuur = state.taabuur;
+        var nextSchool = schoolWithLocalPassword(cloudSchool, localSchool);
+
+        if (dirtySchool && localSchool && docAt(localSchool) >= docAt(cloudSchool)) {
           cache.school = localSchool;
-          cache.taabuur = localTaabuur;
-        } else if (localAt > cloudAt && !dirty) {
-          /* local newer but dirty lost → keep local, queue push */
+        } else if (!dirtySchool && localSchool && docAt(localSchool) > docAt(cloudSchool)) {
           cache.school = localSchool;
-          cache.taabuur = localTaabuur;
-          dirty = true;
-          persistSyncState();
+          dirtySchool = true;
         } else {
-          /* cloud same age or newer → adopt cloud */
           nextSchool = applyGone(nextSchool);
-          if (state.taabuur != null) state.taabuur = applyGone(state.taabuur);
           cache.school = nextSchool;
-          cache.taabuur = state.taabuur != null ? state.taabuur : localTaabuur;
           save(SCHOOL_KEY, nextSchool);
-          if (state.taabuur != null) save(TAABUUR_KEY, state.taabuur);
+          if (dirtySchool && cloudWinsDoc(localSchool, cloudSchool)) dirtySchool = false;
           if (nextSchool && nextSchool.theme && window.School && window.School.applyTheme) {
             window.School.applyTheme(nextSchool.theme);
           }
+        }
+
+        if (cloudTaabuur != null) {
+          if (dirtyTaabuur && localTaabuur && docAt(localTaabuur) > docAt(cloudTaabuur)) {
+            cache.taabuur = localTaabuur;
+          } else if (!dirtyTaabuur && localTaabuur && docAt(localTaabuur) > docAt(cloudTaabuur) && !cloudWinsDoc(localTaabuur, cloudTaabuur)) {
+            cache.taabuur = localTaabuur;
+            dirtyTaabuur = true;
+          } else if (cloudWinsDoc(localTaabuur, cloudTaabuur) || !localTaabuur ||
+                     (docAt(localTaabuur) <= docAt(cloudTaabuur) && !dirtyTaabuur)) {
+            var ct = applyGone(cloudTaabuur);
+            cache.taabuur = ct;
+            save(TAABUUR_KEY, ct);
+            if (dirtyTaabuur && cloudWinsDoc(localTaabuur, cloudTaabuur)) dirtyTaabuur = false;
+          } else {
+            cache.taabuur = localTaabuur;
+          }
+        } else {
+          cache.taabuur = localTaabuur;
         }
       } else {
         cache.school = localSchool;
         cache.taabuur = localTaabuur;
       }
-      /* if dirty survived a reload, push local as soon as we are online */
-      if (dirty) queue();
+      syncDirty();
+      persistSyncState();
+      if (dirtySchool || dirtyTaabuur) queue();
     }).catch(function () {
       cache.school = local(SCHOOL_KEY);
       cache.taabuur = local(TAABUUR_KEY);
-      if (dirty) queue();
+      if (dirtySchool || dirtyTaabuur) queue();
     }).then(function () {
       booting = false;
       if (window.School && window.School.applyTheme) window.School.applyTheme();
@@ -370,11 +465,11 @@
     boot: boot,
     pushSchool: function (db) {
       cache.school = db;
-      queue();
+      queue('school');
     },
     pushTaabuur: function (db) {
       cache.taabuur = db;
-      queue();
+      queue('taabuur');
     },
     adoptSchool: function (db) {
       if (db) cache.school = db;

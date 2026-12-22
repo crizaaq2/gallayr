@@ -119,6 +119,14 @@ node "/root/Craft Anything/gallayr-ekulmis-com/app/tests/e2e/taabuur-smoke.js"
 
 ---
 
+### Cilad #5 — Second cloud wipe via combined flush (2026-12-22T14:26:44Z) ✅
+- **Sabab:** site `flush()` compare-ka combined `max(school,taabuur)` freshness, kadib **labada document** POST ku daray. Client arday edit (school updatedAt cusub) + local taabuur gaaban (SEA0002 ma haysan / stale) → `taabuur.seasons` cloud ka tirtiray (`[]`), `gone` 11 way badbaaday.
+- **Fix (website only, APK dib ma la dhisin):** `supabase.js` hadda `dirtySchool` / `dirtyTaabuur` kala leh; `flush()` document kasta kaliya haddii dirty + local stale uusan ahayn; `cloudWinsDoc()` — cloud wins haddii ka cusub, equal-ts richer seasons, ama local seasons `[]` while cloud has live seasons not in local `gone`.
+- **T:** site-flush 21/21 (T1 school-only omits taabuur; T10 empty-newer blocked; T16 delete-last-season still pushes tombstone).
+- **Cloud:** dib u soo celisay 2026-12-22T14:46:51Z — SEA0002 + RND0007–RND0012 + participations 4 + gone 11.
+- **Backup:** `backups/WAREEGGA-2AAD-restored-20261222T144651Z.json`
+- **Digniin:** APK hore (`Taabuur-TOMBSTONE.apk`) flush-kan combined wuu leeyahay — mustaqbalka build cusub laakiin hadda online system kaliya waa la hagaajiyay.
+
 ## 6. Workflow-ka xalinta cilad cusub (waddada la raacayo)
 
 1. **Akhri ciladda** si fiican — goobta saxda ah ka reeb, meel kale ha taabin.
