@@ -72,6 +72,8 @@
     more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     back: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 9v5"/><path d="M12 17.5v.5"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>',
     chev: '<span class="chev">›</span>'
   };
 
@@ -105,6 +107,7 @@
       .then(function () {
         coreReady = true;
         render();
+        noteJournalStatus();
       })
       .catch(function (e) {
         app.innerHTML = '<div class="fatal"><b>App-ku ma bilaabin</b><div class="muted mt">' + esc(e.message) + '</div></div>';
@@ -112,10 +115,32 @@
   }
 
   function boot() {
-    window.SupabaseSync.boot().then(function (st) {
-      if (st && st.needsBootstrap) renderGate();
-      else start();
-    }).catch(function () { start(); });
+    /* journal.ready always resolves (SQLite init success or stand-down) */
+    var j = window.TaabuurJournal;
+    var ready = (j && j.ready) ? j.ready : Promise.resolve();
+    ready.catch(function () {}).then(function () {
+      window.SupabaseSync.boot().then(function (st) {
+        if (st && st.needsBootstrap) renderGate();
+        else start();
+      }).catch(function () { start(); });
+    });
+  }
+
+  /* ================= journal status ================= */
+  var journalErrNoted = false;
+  function noteJournalStatus() {
+    var j = window.TaabuurJournal;
+    if (!j || typeof j.status !== 'function') return;
+    var st = j.status();
+    if (st.lastError && started && !journalErrNoted) {
+      journalErrNoted = true;
+      toast('Kaydka adag wuu fashilay — xogta ku jirta meesha caadiga ah', 'err');
+    } else if (!st.lastError && journalErrNoted) {
+      journalErrNoted = false;
+    }
+  }
+  if (window.TaabuurJournal && window.TaabuurJournal.onChange) {
+    window.TaabuurJournal.onChange(noteJournalStatus);
   }
 
   /* ================= sync chip ================= */
@@ -129,21 +154,68 @@
   }
 
   function updateSyncChip() {
+    var st = window.SupabaseSync.getStatus();
     var chip = document.getElementById('syncchip');
-    if (!chip) return;
-    var s = syncState(window.SupabaseSync.getStatus());
-    chip.className = 'syncchip ' + s.cls;
-    chip.querySelector('.lbl').textContent = s.lbl;
+    if (chip) {
+      var s = syncState(st);
+      chip.className = 'syncchip ' + s.cls;
+      chip.querySelector('.lbl').textContent = s.lbl;
+    }
+    var banner = document.getElementById('offline-banner');
+    if (banner) banner.hidden = !!st.online;
   }
 
   var lastSeenSyncAt = null;
   var suppressSyncToast = false;
+  /* true when a previous sync already recorded on this device — the very first
+   * sync after install adopts cloud history and must not announce it as news */
+  var hadPriorSync = !!(window.SupabaseSync.getStatus() || {}).lastSyncAt;
+  var ntfAtSyncStart = null;
+
+  function notificationIds() {
+    try {
+      return window.School.listNotifications().map(function (n) { return n.id; });
+    } catch (e) { return []; }
+  }
+
+  function updateBell() {
+    var b = document.getElementById('bell-badge');
+    if (!b) return;
+    var n = 0;
+    try { n = window.School.unreadNotificationCount(); } catch (e) { return; }
+    b.textContent = n > 99 ? '99+' : String(n);
+    b.hidden = n === 0;
+  }
+
   window.SupabaseSync.onChange(function (st) {
     updateSyncChip();
-    if (st.inflight) return;
+    if (st.inflight) {
+      /* remember which notices existed when this sync started; ids appearing
+       * later arrived from the cloud (or a concurrent local action) */
+      if (ntfAtSyncStart === null) ntfAtSyncStart = notificationIds();
+      return;
+    }
+    var startedIds = ntfAtSyncStart;
+    ntfAtSyncStart = null;
     if (!st.lastSyncAt || st.lastSyncAt === lastSeenSyncAt) return;
     var firstSync = lastSeenSyncAt === null;
     lastSeenSyncAt = st.lastSyncAt;
+
+    /* notification coordinator — only after a successful cycle (lastError
+     * stays set on pull failure: offline must not claim new cloud notices) */
+    if (startedIds && !st.lastError) {
+      var nowIds = notificationIds();
+      var fresh = nowIds.filter(function (id) { return startedIds.indexOf(id) === -1; });
+      if (!hadPriorSync) {
+        window.PushBridge.baseline(window.School.listNotifications());
+        hadPriorSync = true;
+      } else if (fresh.length) {
+        window.PushBridge.announceNew(fresh, window.School.listNotifications());
+        updateBell();
+        if (view === 'notifications') render(); /* inbox open: show arrivals */
+      }
+    }
+
     if (firstSync || suppressSyncToast) return; /* boot adopt is silent; manual sync toasts itself */
     if (st.mergeStats && st.mergeStats.conflicts > 0) {
       toast('Xog isku dhafay (' + st.mergeStats.conflicts + ') — khadka maxalka waa la hagaajiyay', 'ok');
@@ -177,6 +249,7 @@
     if (!window.School || !window.Taabuur) return;
     autoLogin();
     var s = window.School.session();
+    resolveThemeDOM(s ? getThemePref() : 'system'); /* account switch applies immediately; no storage write */
     if (!s) { renderLogin(); return; }
     renderShell(s);
   }
@@ -234,6 +307,7 @@
 
   function renderShell(s) {
     var chip = syncState(window.SupabaseSync.getStatus());
+    var unread = window.School.unreadNotificationCount();
     app.innerHTML =
       '<div class="shell">' +
         '<div class="topbar">' +
@@ -243,18 +317,24 @@
             '<div class="brand-sub">' + esc(s.name || '') + ' &middot; ' + (ROLE_LABEL[s.role] || s.role) + '</div></div>' +
           '</div>' +
           '<div class="spacer"></div>' +
+          '<button class="bell" id="bell-btn" aria-label="Ogeysiisyada">' + ICONS.bell +
+            '<span class="bell-badge" id="bell-badge"' + (unread > 0 ? '' : ' hidden') + '>' +
+            (unread > 99 ? '99+' : unread) + '</span></button>' +
           '<button class="syncchip ' + chip.cls + '" id="syncchip"><span class="dot"></span><span class="lbl">' + chip.lbl + '</span></button>' +
         '</div>' +
+        '<div class="offline-banner" id="offline-banner"' + (chip.cls === 's-off' ? '' : ' hidden') + '>' +
+          ICONS.warn + ' Khadka ma jiro — waxa kaydsan wuu shaqeynayaa, marka la xiro waa la diri doonaa.</div>' +
         '<div class="main" id="main"></div>' +
         '<div class="bottomnav" id="bottomnav">' +
-          navBtn('home', 'Guriga', ICONS.home) +
-          navBtn('enter', 'Geli', ICONS.enter) +
-          navBtn('results', 'Natiijo', ICONS.results) +
-          navBtn('more', 'Kalena', ICONS.more) +
+          navBtn('home', 'Hoyga', ICONS.home) +
+          navBtn('enter', 'Gelinta', ICONS.enter) +
+          navBtn('results', 'Natiijooyinka', ICONS.results) +
+          navBtn('more', 'Dheeraad', ICONS.more) +
         '</div>' +
       '</div>';
 
     document.getElementById('syncchip').onclick = function () { go('more'); };
+    document.getElementById('bell-btn').onclick = function () { go('notifications'); };
     document.getElementById('bottomnav').onclick = function (e) {
       var b = e.target.closest('button[data-v]');
       if (!b) return;
@@ -269,7 +349,7 @@
   function navBtn(v, label, icon) {
     var on = view === v || (v === 'enter' && view === 'entry') ||
       (view === 'round' && detailFrom === v) ||
-      (['participants', 'xiriiriye', 'notes'].indexOf(view) !== -1 && v === 'more');
+      (['participants', 'xiriiriye', 'notes', 'notifications'].indexOf(view) !== -1 && v === 'more');
     return '<button data-v="' + v + '" class="' + (on ? 'on' : '') + '">' + icon + '<span>' + label + '</span></button>';
   }
 
@@ -279,6 +359,7 @@
     else if (view === 'enter' || view === 'entry') main.innerHTML = viewEntryRoute(s);
     else if (view === 'results') main.innerHTML = viewResults(s);
     else if (view === 'more') main.innerHTML = viewMore(s);
+    else if (view === 'notifications') main.innerHTML = viewNotifications(s);
     else if (view === 'round') main.innerHTML = viewRound(s);
     else if (view === 'participants') main.innerHTML = viewParticipants(s);
     else if (view === 'xiriiriye') main.innerHTML = viewXiriiriye(s);
@@ -298,7 +379,7 @@
   function homeAdmin() {
     var T = window.Taabuur;
     var ov = T.overview();
-    var out = '<div class="h2">Guriga <span class="sub">Maamulka</span></div>';
+    var out = '<div class="h2">Hoyga <span class="sub">Maamulka</span></div>';
     if (!ov || ov.ok === false) {
       out += '<div class="empty">' + esc((ov && ov.error) || 'Ma arki karo') + '</div>';
       return out;
@@ -359,7 +440,7 @@
   function homeTeacher(s) {
     var T = window.Taabuur;
     var dash = T.teacherDashboard(s.id);
-    var out = '<div class="h2">Guriga <span class="sub">Macallin</span></div>';
+    var out = '<div class="h2">Hoyga <span class="sub">Macallin</span></div>';
     if (!dash || dash.ok === false) {
       out += '<div class="card"><h3>' + esc(s.name || '') + '</h3>' +
         '<div class="muted">' + esc((dash && dash.error) || 'Maddaxda View lama siinin weli.') + '</div></div>';
@@ -381,7 +462,7 @@
   }
 
   function homeParent(s) {
-    var out = '<div class="h2">Guriga <span class="sub">Waalid</span></div>';
+    var out = '<div class="h2">Hoyga <span class="sub">Waalid</span></div>';
     out += '<div class="card"><h3>' + esc(s.name || 'Waalid') + '</h3>' +
       '<div class="muted">Xogta carruurtaada iyo natiijada tartanka halkan ka eeg.</div></div>';
     var ids = s.children || [];
@@ -409,7 +490,7 @@
     var out = '<div class="h2">Geli Xisaabta</div>';
     var season = T.activeSeason();
     if (!season) {
-      return out + '<div class="empty"><div class="big">◎</div>Fasal firaaq ah ma jiro.<br>Guriga ku noqo oo maamulka samee fasal.</div>';
+      return out + '<div class="empty"><div class="big">◎</div>Fasal firaaq ah ma jiro.<br>Hoyga ku noqo oo maamulka samee fasal.</div>';
     }
     var rounds = T.listRounds(season.id);
     if (!rounds.length) {
@@ -676,7 +757,7 @@
   function viewResults(s) {
     var T = window.Taabuur;
     var rounds = T.listRounds().filter(function (r) { return r.status === 'published'; });
-    var out = '<div class="h2">Natiijada</div>';
+    var out = '<div class="h2">Natiijooyinka</div>';
     if (!rounds.length) {
       return out + '<div class="empty"><div class="big">◎</div>Wax natiijo la daabacay ma jiraan.<br>' +
         'Wareegga dhammaadka ka dib halkan ayay ka soo bixi doonaan.</div>';
@@ -693,7 +774,7 @@
 
   /* ================= MORE (Taabuur sub views) ================= */
   function subBack(label) {
-    return '<button class="backlink" data-back-sub>' + ICONS.back + ' Kalena</button>' +
+    return '<button class="backlink" data-back-sub>' + ICONS.back + ' Dheeraad</button>' +
       '<div class="h2">' + esc(label) + '</div>';
   }
 
@@ -990,7 +1071,7 @@
     if (detailFrom === 'enter' || detailFrom === 'entry') view = 'round';
     var back = '<button class="backlink" data-back-round>' + ICONS.back + ' ' +
       (detailFrom === 'results' ? 'Natiijada' :
-        (detailFrom === 'enter' || detailFrom === 'entry') ? 'Geli Xisaabta' : 'Guriga') + '</button>';
+        (detailFrom === 'enter' || detailFrom === 'entry') ? 'Geli Xisaabta' : 'Hoyga') + '</button>';
     var head = back + '<div class="h2">Wareeg ' + round.roundNumber +
       ' <span class="sub">' + esc(T._roundStatusLabel(round.status)) + '</span></div>';
     if (round.status === 'published') {
@@ -1000,15 +1081,160 @@
   }
 
   /* ================= MORE ================= */
+  /* ================= per-user theme / profile helpers =================
+   * Theme is local-only, keyed per account — never shared across sessions
+   * and never read from the global admin-controlled db.theme. */
+  function themeKey() {
+    var sess = window.School && window.School.session();
+    return (sess && sess.role)
+      ? 'gallayr_taabuur_theme_v1:' + sess.role + ':' + sess.id
+      : 'gallayr_taabuur_theme_v1';
+  }
+
+  function getThemePref() {
+    try {
+      var v = window.localStorage.getItem(themeKey());
+      if (v == null) v = window.localStorage.getItem('gallayr_taabuur_theme_v1'); /* legacy global */
+      return (v === 'dark' || v === 'light' || v === 'system') ? v : 'system';
+    } catch (e) { return 'system'; }
+  }
+
+  function resolveThemeDOM(mode) {
+    var el = document.documentElement;
+    if (mode === 'dark' || mode === 'light') { el.dataset.theme = mode; return; }
+    delete el.dataset.theme;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      el.dataset.theme = 'dark';
+  }
+
+  function setThemePref(mode) {
+    mode = (mode === 'dark' || mode === 'light') ? mode : 'system';
+    try { window.localStorage.setItem(themeKey(), mode); } catch (e) { /* storage full: DOM still applies */ }
+    resolveThemeDOM(mode);
+  }
+
+  /* read-only profile avatar from the local school db (same mechanism the
+   * website uses: cleanImage data-URLs on the user record). No write side
+   * effects — safe to call on every render. */
+  function myAvatar() {
+    var sess = window.School && window.School.session();
+    if (!sess || (sess.role !== 'admin' && sess.role !== 'teacher')) return '';
+    try {
+      var db = JSON.parse(window.localStorage.getItem('gallayr_school_db_v1') || 'null');
+      if (!db) return '';
+      if (sess.role === 'admin') return (db.admin && db.admin.avatar) || '';
+      var list = db.teachers || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === sess.id) return list[i].avatar || '';
+      }
+    } catch (e) { /* corrupted storage: fall back to initials */ }
+    return '';
+  }
+
+  function initialsOf(name) {
+    var parts = String(name || '').trim().split(/\s+/);
+    var out = '';
+    for (var i = 0; i < parts.length && i < 2; i++) if (parts[i]) out += parts[i].charAt(0);
+    return (out || '?').toUpperCase();
+  }
+
+  /* downscale to a small JPEG data-URL before storing (never keep the raw
+   * camera file; cleanImage caps at 1.5 MB) */
+  function shrinkImage(file, cb) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var max = 256;
+      var w = img.width || max, h = img.height || max;
+      var scale = Math.min(1, max / Math.max(w, h));
+      var c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * scale));
+      c.height = Math.max(1, Math.round(h * scale));
+      var ctx = c.getContext('2d');
+      if (!ctx) { URL.revokeObjectURL(url); cb(null); return; }
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      var data = null;
+      try { data = c.toDataURL('image/jpeg', 0.82); } catch (e) { cb(null); return; }
+      if (data && data.length > 1450000) {
+        try { data = c.toDataURL('image/jpeg', 0.6); } catch (e2) { data = null; }
+      }
+      cb(data && data.length <= 1500000 ? data : null);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); cb(null); };
+    img.src = url;
+  }
+
+  function saveAvatar(dataUrl) {
+    var s = window.School.session();
+    if (!s) return;
+    var res;
+    if (s.role === 'admin') res = window.School.updateAdminProfile({ avatar: dataUrl });
+    else if (s.role === 'teacher') res = window.School.updateTeacherProfile(s.id, { avatar: dataUrl });
+    else return;
+    if (res && res.ok) {
+      toast(dataUrl ? 'Sawirka waa la kaydiyay' : 'Sawirka waa la saaray', 'ok');
+      render();
+    } else {
+      toast((res && res.error) || 'Sawirka lama kaydin', 'err');
+    }
+  }
+
+  /* journal / storage-mode disclosure (Plan H: sqlite vs localStorage fallback) */
+  function journalInfo() {
+    try {
+      if (window.TaabuurJournal && typeof window.TaabuurJournal.status === 'function')
+        return window.TaabuurJournal.status();
+    } catch (e) { /* journal not ready */ }
+    return null;
+  }
+
   function viewMore(s) {
     var st = window.SupabaseSync.getStatus();
     var ss = syncState(st);
-    var out = '<div class="h2">Kalena</div>';
+    var out = '<div class="h2">Dheeraad</div>';
 
-    out += '<div class="card"><h3>' + esc(s.name || '') + '</h3>' +
-      '<div class="kv"><span class="k">Doorka</span><span class="v">' + (ROLE_LABEL[s.role] || s.role) + '</span></div>' +
-      (s.id ? '<div class="kv"><span class="k">ID</span><span class="v">' + esc(s.id) + '</span></div>' : '') +
+    /* ---- profile: avatar + identity + logout ---- */
+    var av = myAvatar();
+    out += '<div class="card"><div class="prof">' +
+      '<div class="avatar">' + (av
+        ? '<img alt="" src="' + esc(av) + '">'
+        : '<span class="ini">' + esc(initialsOf(s.name)) + '</span>') + '</div>' +
+      '<div class="grow"><h3>' + esc(s.name || '') + '</h3>' +
+      '<div class="muted">' + (ROLE_LABEL[s.role] || s.role) +
+        (s.id ? ' · ' + esc(s.id) : '') + '</div></div></div>' +
+      (s.role === 'admin' || s.role === 'teacher'
+        ? '<div class="mt actions-row">' +
+            '<button class="btn sm" id="av-change">Beddel sawirka</button>' +
+            (av ? '<button class="btn sm danger" id="av-remove">Ka saar</button>' : '') +
+          '</div><input type="file" id="av-file" accept="image/*" hidden>'
+        : '<div class="muted mt">Ma guulaysato inaad sawirka beddesho.</div>') +
       '<div class="mt"><button class="btn danger block" id="btn-logout">Soo bixid</button></div></div>';
+
+    /* ---- theme & appearance (per-user, local-only, immediate) ---- */
+    var pref = getThemePref();
+    out += '<div class="card"><h3>Muuqaalka</h3>' +
+      '<div class="seg" id="theme-seg">' +
+        '<button data-th="system" class="' + (pref === 'system' ? 'on' : '') + '">Nidaamka</button>' +
+        '<button data-th="light" class="' + (pref === 'light' ? 'on' : '') + '">Khadka</button>' +
+        '<button data-th="dark" class="' + (pref === 'dark' ? 'on' : '') + '">Mugdiga</button>' +
+      '</div>' +
+      '<div class="muted">Mawduuca wuu ku xiran yahay xisaabtaada keliya; xisaab kale way ka duwan tahay. ' +
+      'Wuxuu ku keydsan yahay telefoon-kaan.</div></div>';
+
+    /* ---- notifications settings (all roles) ---- */
+    var pstat = (window.PushBridge && window.PushBridge.status) ? window.PushBridge.status() : null;
+    if (pstat && pstat.fcmNote) {
+      out += '<div class="card"><h3>Ogeysiisyada fog</h3>' +
+        '<div class="muted">' + esc(pstat.fcmNote) + '</div></div>';
+    }
+    /* permission card — hidden until async permissionState says it is needed */
+    out += '<div class="card" id="ntf-perm-card" hidden>' +
+      '<h3>Ogeysiisyada telefoonka</h3>' +
+      '<div class="muted">Ogeysiis cusub ayaa telefoonka lagugu soo diri doonaa ogolaansho la siiyo. ' +
+      'Ogeysiis kasta app-ku wuu ku jiraa khadkiisa xitaa adigoon ogolaansho haynin.</div>' +
+      '<div class="mt"><button class="btn primary block" id="ntf-perm">Sii ogolaanshaha</button></div>' +
+    '</div>';
 
     /* Taabuur sub views (admin + teacher) */
     if (s.role === 'admin' || s.role === 'teacher') {
@@ -1022,24 +1248,129 @@
         }).join('') + '</div>';
     }
 
+    /* notifications inbox (all roles) */
+    var unreadN = window.School.unreadNotificationCount();
+    out += '<div class="section-t">Ogeysiis</div><div class="list">' +
+      '<button class="row" data-sub="notifications">' +
+        '<div class="grow"><div class="t">' + ICONS.bell + ' Ogeysiisyada</div>' +
+        (unreadN ? '<div class="s">' + unreadN + ' cusub</div>' : '') + '</div>' +
+        '<div class="right">' + (unreadN ? '<span class="badge b-open">' + unreadN + '</span>' : '') +
+        ICONS.chev + '</div>' +
+      '</button></div>';
+
+    /* ---- Sync Center ---- */
+    var jr = journalInfo();
     out += '<div class="card"><h3>Isku-xirnaanta</h3>' +
       '<div class="kv"><span class="k">Xaalad</span><span class="v"><span class="badge ' +
         (ss.cls === 's-ok' ? 'b-published' : ss.cls === 's-err' ? 'b-absent' : ss.cls === 's-dirty' ? 'b-inProgress' : 'b-draft') +
         '">' + esc(ss.lbl) + '</span></span></div>' +
       '<div class="kv"><span class="k">Internet</span><span class="v">' + (st.online ? 'Haa' : 'Maya') + '</span></div>' +
-      '<div class="kv"><span class="k">La soo dejiyay</span><span class="v">' +
+      (st.dirty
+        ? '<div class="kv"><span class="k">La sugayo</span><span class="v">Haa — ' +
+            (st.online ? 'waxaa iminka la dirayaa' : 'waana dirayaa marka internet la helo') + '</span></div>'
+        : '<div class="kv"><span class="k">La sugayo</span><span class="v">Maya</span></div>') +
+      '<div class="kv"><span class="k">Ugu dambeysay</span><span class="v">' +
         (st.lastSyncAt ? esc(new Date(st.lastSyncAt).toLocaleString()) : 'Weli') + '</span></div>' +
       (st.mergeStats && st.mergeStats.conflicts > 0
         ? '<div class="kv"><span class="k">Isku-dhafan</span><span class="v">' + st.mergeStats.conflicts + ' — khadka maxalka waa la hagaajiyay</span></div>'
         : '') +
       (st.lastError ? '<div class="kv"><span class="k">Khalad</span><span class="v" style="color:var(--t-err)">' + esc(st.lastError) + '</span></div>' : '') +
-      '<div class="mt"><button class="btn primary block" id="btn-syncnow"' + (st.inflight ? ' disabled' : '') + '>Hadda Soo Cusbooneysii</button></div>' +
+      (jr
+        ? '<div class="kv"><span class="k">Kaydka</span><span class="v">' +
+            (jr.mode === 'sqlite' ? 'SQLite (adag)' : 'localStorage (bakhtiyaa)') +
+            (jr.mode !== 'sqlite' && jr.reason ? ' — ' + esc(String(jr.reason).replace(/-/g, ' ')) : '') +
+            '</span></div>' +
+          (jr.pending > 0
+            ? '<div class="kv"><span class="k">Kaydka</span><span class="v">' + jr.pending + ' qoraal sugaya</span></div>'
+            : '') +
+          (jr.lastError
+            ? '<div class="kv"><span class="k">Kaydka</span><span class="v" style="color:var(--t-err)">' + esc(jr.lastError) + '</span></div>'
+            : '')
+        : '') +
+      (st.dirty
+        ? '<div class="muted mt">Wax isbeddelay ayaa la hayaa; khadka looma sheegayo in la soo dejiyay ' +
+          'ilaa Supabase-ku aqbalayo dhoofinta.</div>'
+        : '') +
+      '<div class="mt"><button class="btn primary block" id="btn-syncnow"' + (st.inflight ? ' disabled' : '') + '>' +
+        (st.lastError ? 'Isku day mar kale' : 'Hadda Soo Cusbooneysii') + '</button></div>' +
     '</div>';
 
     out += '<div class="card"><h3>Wixii ku saabsan</h3>' +
       '<div class="kv"><span class="k">App</span><span class="v">Taabuur v1.0</span></div>' +
       '<div class="kv"><span class="k">Nidaamka</span><span class="v">Gallayr</span></div>' +
       '<div class="muted">Xogta kaliya ee telefon-ka ku jirta ayaa la hagaajiyaa; wax isbeddelay waa la isku daraa marka internet la helo.</div>' +
+    '</div>';
+    return out;
+  }
+
+  /* ---------- notifications ---------- */
+  function openRoute(route) {
+    route = String(route || '');
+    if (route === 'results') { go('results'); return; }
+    if (route === 'taabuurNotes') { go('notes'); return; }
+    if (route.indexOf('taabuurResult/') === 0) {
+      detail = route.slice('taabuurResult/'.length);
+      detailFrom = 'results';
+      go('round');
+      return;
+    }
+    if (route === 'students') {
+      /* the students admin screen lives on the website, not in this app */
+      toast('Xogta ardayga waxay ku jirtaa website-ka', 'ok');
+      render();
+      return;
+    }
+    render(); /* unknown/absent route: stay put, notification stays read */
+  }
+
+  function openNotification(nid) {
+    var list = window.School.listNotifications();
+    var n = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === nid) { n = list[i]; break; }
+    if (n) window.School.markNotificationRead(nid);
+    if (n && n.route) openRoute(n.route);
+    else render();
+  }
+
+  function viewNotifications(s) {
+    var list = window.School.listNotifications().slice();
+    /* newest first */
+    list.sort(function (a, b) {
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+    var unread = list.filter(function (n) { return !n.read; }).length;
+    var out = '<button class="backlink" data-back-sub>' + ICONS.back + ' Dheeraad</button>' +
+      '<div class="h2">Ogeysiisyada' +
+      (unread ? ' <span class="sub">' + unread + ' cusub</span>' : '') + '</div>';
+
+    if (!list.length) {
+      out += '<div class="empty">Weli ogeysiis ma jiraan.</div>';
+      return out;
+    }
+
+    if (unread > 0) {
+      out += '<div style="margin:0 0 10px"><button class="btn sm" id="ntf-readall">Dhammaan akhri (' + unread + ')</button></div>';
+    }
+
+    out += '<div class="list">' + list.map(function (n) {
+      var when = n.createdAt ? new Date(n.createdAt).toLocaleString() : '';
+      return '<button class="row ntf' + (n.read ? '' : ' ntf-unread') + '" data-ntf="' + esc(n.id) + '">' +
+        '<div class="grow"><div class="t">' +
+          (n.read ? '' : '<span class="dot-unread"></span>') + esc(n.title || 'Ogeysiis') + '</div>' +
+        (n.message ? '<div class="s">' + esc(n.message) + '</div>' : '') +
+        (when ? '<div class="when">' + esc(when) + '</div>' : '') +
+        '</div>' +
+        '<div class="right">' + (n.read ? '' : '<span class="badge b-open">Cusub</span>') + ICONS.chev + '</div>' +
+      '</button>';
+    }).join('') + '</div>';
+
+    /* Android notification permission — only meaningful on device; filled
+     * async in bindView (permissionState is a promise) */
+    out += '<div class="card" id="ntf-perm-card" hidden>' +
+      '<h3>Ogeysiisyada Android</h3>' +
+      '<div class="muted">Ogeysiis cusub oo laga soo jiidiyay khadka ayaa lagugu soo diri doonaa ' +
+      'telefoonka. Ogolaansho la’aan dhammaan ogeysiisyadu way gudaha app-ku ku jiraan.</div>' +
+      '<div class="mt"><button class="btn primary block" id="ntf-perm">Sii ogolaanshaha</button></div>' +
     '</div>';
     return out;
   }
@@ -1155,6 +1486,31 @@
       if ((el = e.target.closest('[data-sub]'))) { go(el.dataset.sub); return; }
       if (e.target.closest('[data-back-sub]')) { go('more'); return; }
 
+      /* notifications */
+      if ((el = e.target.closest('[data-ntf]'))) { openNotification(el.dataset.ntf); return; }
+      if (e.target.closest('#ntf-readall')) { window.School.markAllNotificationsRead(); render(); return; }
+      if (e.target.closest('#ntf-perm')) {
+        var permBtn = e.target.closest('#ntf-perm');
+        permBtn.disabled = true;
+        window.PushBridge.requestPermission().then(function (ok) {
+          if (ok) toast('Ogeysiisyada Android waa la oggolaaday', 'ok');
+          else toast('Ogeysiisyada lama oggolaan — ka bixi goobaha telefoonka', 'err');
+          render();
+        });
+        return;
+      }
+
+      /* settings: theme & appearance (immediate, per-user) */
+      if ((el = e.target.closest('[data-th]'))) { setThemePref(el.dataset.th); render(); return; }
+
+      /* settings: profile avatar */
+      if (e.target.closest('#av-change')) {
+        var avFile = document.getElementById('av-file');
+        if (avFile) avFile.click();
+        return;
+      }
+      if (e.target.closest('#av-remove')) { saveAvatar(''); return; }
+
       /* round detail actions */
       if (e.target.closest('#round-close')) {
         if (!window.confirm('Xir wareegga? Wuu noqon doonaa draft.')) return;
@@ -1240,6 +1596,14 @@
     main.onchange = function (e) {
       if (e.target.id === 'xir-student') { entry.xir.studentId = e.target.value; refreshXirBadge(); }
       if (e.target.id === 'xir-part') { entry.xir.participated = e.target.value; }
+      if (e.target.id === 'av-file') {
+        var f = e.target.files && e.target.files[0];
+        if (!f) return;
+        shrinkImage(f, function (data) {
+          if (!data) { toast('Sawirka lama akhrin — mid kale dooro', 'err'); return; }
+          saveAvatar(data);
+        });
+      }
     };
 
     /* season create form (admin home) */
@@ -1277,6 +1641,19 @@
           else toast('Waa isku daynay', 'ok');
         });
       };
+    }
+
+    /* notifications: fill the Android permission card (async; inbox + settings) */
+    if ((view === 'notifications' || view === 'more') && window.PushBridge) {
+      window.PushBridge.permissionState().then(function (p) {
+        var card = document.getElementById('ntf-perm-card');
+        if (!card) return; /* view changed while awaiting */
+        if (p === 'unsupported') { card.hidden = true; return; }
+        if (p === 'granted') { card.hidden = true; return; }
+        card.hidden = false;
+        var btn = document.getElementById('ntf-perm');
+        if (btn && p === 'denied') btn.textContent = 'Waa la diiday — ka bixi goobaha telefoonka';
+      }).catch(function () {});
     }
 
     /* notes form (admin) */
@@ -1419,6 +1796,22 @@
     var fn = pfx === 'bs' ? T.selectBestStudent : T.selectBestXiriiriye;
     if (api(fn(detail, payload), okMsg)) render();
   }
+
+  /* ================= background sync retry ================= */
+  function scheduleBackgroundRetry() {
+    try {
+      var p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SyncScheduler;
+      if (!p || typeof p.schedule !== 'function') return;
+      var st = window.SupabaseSync.getStatus();
+      if (st && st.dirty && !st.inflight) p.schedule();
+      else if (st && !st.dirty && typeof p.cancel === 'function') p.cancel();
+    } catch (e) { /* web only, no native bridge */ }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') scheduleBackgroundRetry();
+    else { try { var p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SyncScheduler; if (typeof p.cancel === 'function') p.cancel(); } catch (e) {} }
+  });
+  document.addEventListener('pagehide', scheduleBackgroundRetry);
 
   /* ================= go ================= */
   boot();
