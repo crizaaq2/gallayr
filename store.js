@@ -469,6 +469,7 @@
       notifications: [],
       taabuurNotes: [],
       theme: cloneTheme(),
+      gone: [],
       counters: { student: 0, teacher: 0, result: 0, attendance: 0, activity: 0, notification: 0 }
     };
 
@@ -555,6 +556,7 @@
     }
     var db = old;
     db.dataVersion = DATA_VERSION;
+    if (!Array.isArray(db.gone)) db.gone = [];
     if (!Array.isArray(db.exams)) db.exams = [];
     if (!Array.isArray(db.taabuurNotes)) db.taabuurNotes = [];
     if (!db.classes || !db.classes.length) db.classes = CLASSES.slice();
@@ -601,8 +603,13 @@
         if (parsed && parsed.students && parsed.teachers) {
           if (parsed.dataVersion !== DATA_VERSION) {
             var migrated = migrate(parsed);
-            write(migrated);
+            /* structure migration only — do not stamp updatedAt or push */
+            try { localStorage.setItem(DB_KEY, JSON.stringify(migrated)); } catch (e) { /* ignore */ }
             return migrated;
+          }
+          if (!Array.isArray(parsed.gone)) {
+            parsed.gone = [];
+            write(parsed);
           }
           if (!parsed.theme) {
             parsed.theme = cloneTheme();
@@ -613,12 +620,15 @@
       }
     } catch (e) { /* corrupted storage, reseed */ }
     var fresh = seed();
-    write(fresh);
+    /* Seed is baseline, not a user edit: do not stamp updatedAt or push —
+       a stamped seed would outrank an unstamped cloud document. */
+    try { localStorage.setItem(DB_KEY, JSON.stringify(fresh)); } catch (e) { /* ignore */ }
     return fresh;
   }
 
   function write(db) {
     try {
+      if (db && typeof db === 'object') db.updatedAt = Date.now();
       localStorage.setItem(DB_KEY, JSON.stringify(db));
       if (window.SupabaseSync) window.SupabaseSync.pushSchool(db);
       return true;
@@ -908,8 +918,12 @@
       if (String(oldPass) !== db.admin.password) return { ok: false, error: 'Current password is incorrect' };
       if (String(newPass || '').length < 6) return { ok: false, error: 'New password must be at least 6 characters' };
       db.admin.password = String(newPass);
+      db.admin.passwordAt = Date.now();
       logActivity(db, 'settings', 'Admin password changed', 'admin');
       write(db);
+      if (window.SupabaseSync && window.SupabaseSync.flushNow) {
+        try { window.SupabaseSync.flushNow(); } catch (e) { /* retry via queue */ }
+      }
       return { ok: true };
     },
 
@@ -1058,6 +1072,9 @@
       if (db.students.length === before) return { ok: false, error: 'Student not found' };
       db.results = db.results.filter(function (r) { return r.studentId !== id; });
       db.attendance = db.attendance.filter(function (a) { return a.studentId !== id; });
+      if (!Array.isArray(db.gone)) db.gone = [];
+      var sid = String(id);
+      if (db.gone.indexOf(sid) === -1) db.gone.push(sid);
       logActivity(db, 'student', 'Student removed: ' + id, 'admin');
       write(db);
       return { ok: true };
@@ -1135,6 +1152,9 @@
       var before = db.teachers.length;
       db.teachers = db.teachers.filter(function (x) { return x.id !== id; });
       if (db.teachers.length === before) return { ok: false, error: 'Teacher not found' };
+      if (!Array.isArray(db.gone)) db.gone = [];
+      var tid = String(id);
+      if (db.gone.indexOf(tid) === -1) db.gone.push(tid);
       logActivity(db, 'teacher', 'Teacher removed: ' + id, 'admin');
       write(db);
       return { ok: true };
