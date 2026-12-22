@@ -100,3 +100,10 @@ CUSUB-0920, CUSUB-NAS, FIX, SYNC-FIX — these lack push sanitize and can re-upl
 
 ### Root site JS parity (System Website == official `app/src` == live)
 - `store.js`, `taabuur.js`, `supabase.js`, `admin.js`, `app.js`, `teacher.js`, `parent.js`, `index.html` — sha256 prefix MATCH.
+
+### Final sweep (this session)
+- **e2e** `taabuur-smoke.js` against `app/dist` on :8080 → **145 passed, 0 failed**.
+- Sibling `taabuur-app` trees synced: `web/index.html` **1753**, `js/app.js` **84739**, `css/app.css` **36838**, `journal.js`+`push.js` added under `web/`, `android/.../assets/public/`, `extracted-apk/assets/public/`.
+- Stale sweep: **27+ core copies OK, 0 stale** (`sanitizeForPush`/`markGone`/`gone:` present everywhere).
+- Unit matrix: official **373+99**, app **373+99**, all **0 failed**.
+- GitHub android `assets/public` not in repo (gitignored) — APK built from local System Website assets only. No secrets in repo (`ghp_` search = 0).
