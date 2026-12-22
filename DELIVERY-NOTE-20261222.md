@@ -89,3 +89,14 @@ CUSUB-0920, CUSUB-NAS, FIX, SYNC-FIX — these lack push sanitize and can re-upl
 2. `6e1a663` — docs: Cilad #4 tombstone/cloud-revert incident
 3. `7627e9c` — nested taabuur-app: sync tombstone + sanitizeForPush
 4. `6355ce8` — guard pagehide listener when addEventListener missing
+
+### Nested `taabuur-app/web` full sync (commit `4b82f6c`)
+- Was stale: `index.html` 775 B (no journal/push, old theme), `js/app.js` 66359 B (no journal refs), `css/app.css` mismatch.
+- Now live matches local: index **1753** (journal+push+theme `#1D4ED8`), app.js **84739**, css **36838**, core `supabase` **28126 sf=3**.
+- Pages build after `4b82f6c` verified SYNCED.
+
+### Parent/teacher redirects also copied into official `app/` + `app/dist/`
+- `parent/index.html`, `parent-portal/index.html`, `teacher-portal/index.html` present for local dist builds.
+
+### Root site JS parity (System Website == official `app/src` == live)
+- `store.js`, `taabuur.js`, `supabase.js`, `admin.js`, `app.js`, `teacher.js`, `parent.js`, `index.html` — sha256 prefix MATCH.
