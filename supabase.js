@@ -356,7 +356,9 @@
 
   if (!AUTOMATED && typeof window !== 'undefined' && window.setInterval) {
     window.setInterval(pollTheme, 10000);
-    window.addEventListener('pagehide', function () { flush(); });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', function () { flush(); });
+    }
     if (typeof document !== 'undefined' && document.addEventListener) {
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') flush();
