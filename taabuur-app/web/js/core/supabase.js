@@ -20,6 +20,7 @@
   var inflight = false;
   var inflightP = null;
   var dirty = false;
+  var writeGen = 0; /* bumped on every local write; dirty clears only if gen unchanged after push */
   var timer = null;
   var intervalId = null;
   var needsBootstrap = false;
@@ -49,6 +50,7 @@
     save(SYNC_KEY, {
       v: 1,
       dirty: dirty,
+      writeGen: writeGen,
       lastSyncAt: lastSyncAt,
       lastSnapshot: lastSnapshot
     });
@@ -58,10 +60,51 @@
     var s = local(SYNC_KEY);
     if (s && s.v === 1) {
       dirty = !!s.dirty;
+      writeGen = s.writeGen || 0;
       lastSyncAt = s.lastSyncAt || null;
       lastSnapshot = s.lastSnapshot || null;
     }
     needsBootstrap = !lastSyncAt;
+  }
+
+  /* Local admin password must never regress to an older cloud value.
+     passwordAt = ms epoch of last local password change; missing = 0. */
+  function protectPassword(target, localSchool) {
+    if (!target || !localSchool || !localSchool.admin || !localSchool.admin.password) return target;
+    var la = localSchool.admin;
+    var lAt = la.passwordAt || 0;
+    var ca = target.admin;
+    var cAt = (ca && ca.passwordAt) || 0;
+    if (lAt > cAt) {
+      if (!target.admin) target.admin = {};
+      target.admin.password = la.password;
+      target.admin.passwordAt = lAt;
+    }
+    return target;
+  }
+
+  function schoolWithLocalPassword(cloudSchool, localSchool) {
+    if (!cloudSchool || !localSchool || !localSchool.admin || !localSchool.admin.password) return cloudSchool;
+    var la = localSchool.admin;
+    var lAt = la.passwordAt || 0;
+    var ca = cloudSchool.admin;
+    var cAt = (ca && ca.passwordAt) || 0;
+    if (lAt <= cAt) return cloudSchool;
+    /* shallow clone so we never mutate the pull result in place unexpectedly */
+    var out = {};
+    var k;
+    for (k in cloudSchool) {
+      if (Object.prototype.hasOwnProperty.call(cloudSchool, k)) out[k] = cloudSchool[k];
+    }
+    out.admin = {};
+    if (ca) {
+      for (k in ca) {
+        if (Object.prototype.hasOwnProperty.call(ca, k)) out.admin[k] = ca[k];
+      }
+    }
+    out.admin.password = la.password;
+    out.admin.passwordAt = lAt;
+    return out;
   }
 
   /* ---------------- http ---------------- */
@@ -79,7 +122,7 @@
   }
 
   function pull() {
-    return fetch(ENDPOINT + '?id=eq.main&select=school,taabuur', {
+    return fetch(ENDPOINT + '?id=eq.main&select=school,taabuur,updated_at', {
       headers: headers(),
       cache: 'no-store'
     }).then(function (res) {
@@ -109,6 +152,29 @@
     });
   }
 
+  /* Document-level freshness (ms). Prefer school/taabuur.updatedAt stamped on
+     every local write; fall back to 0 when unknown. Row updated_at is NOT used
+     for content freshness — a stale push bumps it without being newer. */
+  function docAt(obj) {
+    if (!obj || typeof obj !== 'object') return 0;
+    var t = obj.updatedAt;
+    if (typeof t === 'number' && isFinite(t) && t > 0) return t;
+    if (typeof t === 'string' && t) {
+      var p = Date.parse(t);
+      if (isFinite(p)) return p;
+    }
+    return 0;
+  }
+
+  function localFreshness(school, taabuur) {
+    return Math.max(docAt(school), docAt(taabuur));
+  }
+
+  function cloudFreshness(cloud) {
+    if (!cloud) return 0;
+    return Math.max(docAt(cloud.school), docAt(cloud.taabuur));
+  }
+
   /* ---------------- merge engine ----------------
    * Rules: arrays merge by entity id (cloud = base order); an entity survives
    * as local iff local changed it vs lastSnapshot, else cloud wins; local-only
@@ -118,6 +184,106 @@
    * what preserves entry timestamps: they are leaves — unchanged locally →
    * cloud's value, changed locally (at entry time) → local value kept.
    */
+
+  /* --- tombstones (gone): permanent deletes never resurrect --- */
+  var activeGone = null;
+
+  function isGoneId(id) {
+    return activeGone != null && !!activeGone[String(id)];
+  }
+
+  function collectGoneIds(doc) {
+    var s = Object.create(null);
+    if (doc && Array.isArray(doc.gone)) {
+      doc.gone.forEach(function (id) {
+        if (id != null && id !== '') s[String(id)] = true;
+      });
+    }
+    return s;
+  }
+
+  function loadGoneSet(set, src) {
+    if (!src || !Array.isArray(src.gone)) return;
+    src.gone.forEach(function (id) {
+      if (id != null && id !== '') set[String(id)] = true;
+    });
+  }
+
+  function mergeGoneLists(a, b) {
+    var s = Object.create(null);
+    function add(list) {
+      if (!Array.isArray(list)) return;
+      list.forEach(function (id) {
+        if (id != null && id !== '') s[String(id)] = true;
+      });
+    }
+    add(a);
+    add(b);
+    return Object.keys(s);
+  }
+
+  function entityGone(e, gone) {
+    if (!e || typeof e !== 'object') return false;
+    if (e.id != null && gone[String(e.id)]) return true;
+    if (e.roundId != null && gone[String(e.roundId)]) return true;
+    if (e.seasonId != null && gone[String(e.seasonId)]) return true;
+    if (e.studentId != null && gone[String(e.studentId)]) return true;
+    if (e.teacherId != null && gone[String(e.teacherId)]) return true;
+    return false;
+  }
+
+  function applyGone(doc) {
+    if (!doc || typeof doc !== 'object') return doc;
+    if (!Array.isArray(doc.gone)) return doc;
+    var gone = collectGoneIds(doc);
+    if (!Object.keys(gone).length) return doc;
+    Object.keys(doc).forEach(function (key) {
+      if (key === 'gone' || key === 'audit' || key === 'trash' ||
+          key === 'counters' || key === 'teacherPerms') return;
+      var v = doc[key];
+      if (Array.isArray(v)) {
+        doc[key] = v.filter(function (e) { return !entityGone(e, gone); });
+      }
+    });
+    if (Array.isArray(doc.trash)) {
+      doc.trash = doc.trash.filter(function (entry) {
+        if (entry && entry.season && entry.season.id != null && gone[String(entry.season.id)]) return false;
+        if (entry && entry.round && entry.round.id != null && gone[String(entry.round.id)]) return false;
+        return true;
+      });
+    }
+    return doc;
+  }
+
+  function sanitizeForPush(localDoc, cloudDoc) {
+    var out = localDoc && typeof localDoc === 'object' ? JSON.parse(JSON.stringify(localDoc)) : (localDoc || {});
+    var gone = Object.create(null);
+    var k;
+    var cloudGone = collectGoneIds(cloudDoc);
+    for (k in cloudGone) if (Object.prototype.hasOwnProperty.call(cloudGone, k)) gone[k] = true;
+    var localGone = collectGoneIds(out);
+    for (k in localGone) if (Object.prototype.hasOwnProperty.call(localGone, k)) gone[k] = true;
+    if (Object.keys(gone).length) {
+      if (!Array.isArray(out.gone)) out.gone = [];
+      out.gone = mergeGoneLists(out.gone, cloudDoc && cloudDoc.gone);
+      Object.keys(out).forEach(function (key) {
+        if (key === 'gone' || key === 'audit' || key === 'trash' ||
+            key === 'counters' || key === 'teacherPerms') return;
+        var v = out[key];
+        if (Array.isArray(v)) {
+          out[key] = v.filter(function (e) { return !entityGone(e, gone); });
+        }
+      });
+      if (Array.isArray(out.trash)) {
+        out.trash = out.trash.filter(function (entry) {
+          if (entry && entry.season && entry.season.id != null && gone[String(entry.season.id)]) return false;
+          if (entry && entry.round && entry.round.id != null && gone[String(entry.round.id)]) return false;
+          return true;
+        });
+      }
+    }
+    return out;
+  }
 
   function mergeArray(base, loc, snap) {
     if (!Array.isArray(base)) base = [];
@@ -140,6 +306,7 @@
 
     function emit(k, entity) {
       if (emitted[k]) return;
+      if (isGoneId(k)) return;
       emitted[k] = true;
       out.push(entity);
     }
@@ -261,13 +428,29 @@
     cloud = cloud || {};
     local = local || {};
     snap = snap || {};
+    activeGone = Object.create(null);
+    loadGoneSet(activeGone, cloud.school);
+    loadGoneSet(activeGone, cloud.taabuur);
+    loadGoneSet(activeGone, local.school);
+    loadGoneSet(activeGone, local.taabuur);
     var out = {};
-    ['school', 'taabuur'].forEach(function (k) {
-      var cloudHas = Object.prototype.hasOwnProperty.call(cloud, k) && cloud[k] != null;
-      /* cloud row/key absent = "no information", not "deleted" → local stands;
-         only a present cloud value participates in the three-way merge */
-      out[k] = cloudHas ? mergeValue(cloud[k], local[k], snap[k]) : local[k];
-    });
+    try {
+      ['school', 'taabuur'].forEach(function (k) {
+        var cloudHas = Object.prototype.hasOwnProperty.call(cloud, k) && cloud[k] != null;
+        /* cloud row/key absent = "no information", not "deleted" → local stands;
+           only a present cloud value participates in the three-way merge */
+        out[k] = cloudHas ? mergeValue(cloud[k], local[k], snap[k]) : local[k];
+        /* union tombstones (array-shaped only; scalar leaf keys named gone stay normal merge) */
+        var cloudGone = cloud[k] && cloud[k].gone;
+        var localGone = local[k] && local[k].gone;
+        if (out[k] && (Array.isArray(cloudGone) || Array.isArray(localGone))) {
+          out[k].gone = mergeGoneLists(cloudGone, localGone);
+          applyGone(out[k]);
+        }
+      });
+    } finally {
+      activeGone = null;
+    }
     return out;
   }
 
@@ -317,17 +500,24 @@
     notify();
 
     inflightP = pull().then(function (cloud) {
+      /* Journal restore in progress (keys missing at load): reading local state now
+       * would see stale/absent data and could clobber a pending restore. app.js
+       * re-boots this layer after journal.ready with a fresh loadState(). */
+      if (window.TaabuurJournal && !window.TaabuurJournal.settled && window.TaabuurJournal.restorePending) {
+        return;
+      }
       lastMergeStats = { conflicts: 0, cloudUpdates: 0 };
       var localSchool = local(SCHOOL_KEY);
       var localTaabuur = local(TAABUUR_KEY);
       var hadLocal = localSchool !== null || localTaabuur !== null;
+      var genAtPull = writeGen;
 
       if (!hadLocal) {
         /* first run, nothing local yet: adopt cloud wholesale */
         if (cloud && (cloud.school || cloud.taabuur)) {
-          if (cloud.school) save(SCHOOL_KEY, cloud.school);
-          if (cloud.taabuur) save(TAABUUR_KEY, cloud.taabuur);
-          lastSnapshot = { school: cloud.school || null, taabuur: cloud.taabuur || null };
+          if (cloud.school) save(SCHOOL_KEY, applyGone(cloud.school));
+          if (cloud.taabuur) save(TAABUUR_KEY, applyGone(cloud.taabuur));
+          lastSnapshot = { school: applyGone(cloud.school), taabuur: applyGone(cloud.taabuur) };
           dirty = false;
         }
         needsBootstrap = false;
@@ -337,36 +527,128 @@
         return;
       }
 
+      var cloudAt = cloudFreshness(cloud);
+      var localAt = localFreshness(localSchool, localTaabuur);
+
       if (!dirty) {
-        /* no pending local edits → refresh from cloud (website boot semantics) */
-        if (cloud && (cloud.school || cloud.taabuur)) {
-          if (cloud.school) save(SCHOOL_KEY, cloud.school);
-          if (cloud.taabuur) save(TAABUUR_KEY, cloud.taabuur);
-          lastSnapshot = { school: cloud.school || null, taabuur: cloud.taabuur || null };
-        } else {
+        /* No pending local edits. Decide by document freshness first:
+           - cloud strictly newer → adopt cloud (password-protected)
+           - local strictly newer → treat as lost dirty → merge + push below
+           - tie / unknown → snapshot drift only when a snapshot exists
+             (null snapshot must NOT mean "local changed" — that restored old data) */
+        if (cloud && cloudAt > localAt) {
+          var adoptSchool = cloud.school ? schoolWithLocalPassword(cloud.school, localSchool) : null;
+          if (adoptSchool) save(SCHOOL_KEY, applyGone(adoptSchool));
+          if (cloud.taabuur) save(TAABUUR_KEY, applyGone(cloud.taabuur));
           lastSnapshot = {
-            school: localSchool,
-            taabuur: localTaabuur
+            school: applyGone(adoptSchool || cloud.school || null),
+            taabuur: applyGone(cloud.taabuur || null)
           };
+          needsBootstrap = false;
+          lastError = null;
+          lastSyncAt = new Date().toISOString();
+          persistState();
+          return;
         }
-        needsBootstrap = false;
-        lastError = null;
-        lastSyncAt = new Date().toISOString();
-        persistState();
-        return;
+        if (localAt > cloudAt) {
+          dirty = true; /* local has newer writes than cloud → push below */
+        } else {
+          var snap = lastSnapshot;
+          var drifted = false;
+          if (snap && (snap.school || snap.taabuur)) {
+            drifted = !sameJson(localSchool, snap.school) || !sameJson(localTaabuur, snap.taabuur);
+          }
+          if (drifted) {
+            dirty = true;
+          } else if (cloud && (cloud.school || cloud.taabuur)) {
+            /* timestamps equal/unknown and local matches snapshot (or no snapshot).
+               If cloud content differs from our snapshot but carries no document
+               updatedAt, treat it as an untrusted overwrite (stale push) and
+               push local instead of adopting. Cloud with updatedAt wins. */
+            var snapCloudDiffers = snap && (snap.school || snap.taabuur) &&
+              (!sameJson(cloud.school, snap.school) || !sameJson(cloud.taabuur, snap.taabuur));
+            var cloudClaimsFresh = cloudAt > 0;
+            if (snapCloudDiffers && !cloudClaimsFresh && (localSchool || localTaabuur)) {
+              dirty = true; /* heal cloud from local */
+            } else {
+              var adoptSchool2 = cloud.school ? schoolWithLocalPassword(cloud.school, localSchool) : null;
+              if (adoptSchool2) save(SCHOOL_KEY, applyGone(adoptSchool2));
+              if (cloud.taabuur) save(TAABUUR_KEY, applyGone(cloud.taabuur));
+              lastSnapshot = {
+                school: applyGone(adoptSchool2 || cloud.school || null),
+                taabuur: applyGone(cloud.taabuur || null)
+              };
+              needsBootstrap = false;
+              lastError = null;
+              lastSyncAt = new Date().toISOString();
+              persistState();
+              return;
+            }
+          } else {
+            lastSnapshot = { school: localSchool, taabuur: localTaabuur };
+            needsBootstrap = false;
+            lastError = null;
+            lastSyncAt = new Date().toISOString();
+            persistState();
+            return;
+          }
+        }
+      } else {
+        /* dirty: if cloud content is strictly newer than local, a stale local
+           dirty (journal restore / lost flag with old data) must not win. */
+        if (cloud && cloudAt > localAt) {
+          var adoptSchool3 = cloud.school ? schoolWithLocalPassword(cloud.school, localSchool) : null;
+          if (adoptSchool3) save(SCHOOL_KEY, applyGone(adoptSchool3));
+          if (cloud.taabuur) save(TAABUUR_KEY, applyGone(cloud.taabuur));
+          lastSnapshot = {
+            school: applyGone(adoptSchool3 || cloud.school || null),
+            taabuur: applyGone(cloud.taabuur || null)
+          };
+          dirty = false;
+          needsBootstrap = false;
+          lastError = null;
+          lastSyncAt = new Date().toISOString();
+          persistState();
+          return;
+        }
       }
 
-      /* dirty: entity-merge cloud + local against lastSnapshot */
-      var merged = mergePair(cloud, { school: localSchool, taabuur: localTaabuur }, lastSnapshot);
-      if (merged.school) save(SCHOOL_KEY, merged.school);
+      /* dirty (or local-newer drift): entity-merge cloud + local against lastSnapshot.
+         When lastSnapshot is null, merge still keeps local-only entities; cloud
+         entities missing locally are kept only if snapshot had them (deletion)
+         or snapshot is empty and cloud is older — pass cloud as base with a
+         synthetic snapshot equal to cloud for entities local lacks when local
+         is newer, so stale cloud rows are not re-introduced. */
+      var mergeSnap = lastSnapshot;
+      if ((!mergeSnap || (!mergeSnap.school && !mergeSnap.taabuur)) && cloud && localAt >= cloudAt) {
+        /* no ancestor + local at least as fresh: treat cloud as the snapshot
+           so cloud-only stale entities are treated as "cloud added" only when
+           local doesn't have them — actually for stale cloud we want them DROPPED
+           when local is newer wholesale. Use cloud itself as snap so missing
+           local entities look like local deletions only if snap had them...
+           If snap === cloud, snapE exists for cloud entities → local missing → drop.
+           That drops cloud-only rows when local is authoritative — correct when
+           local is newer. */
+        mergeSnap = { school: cloud.school, taabuur: cloud.taabuur };
+      }
+      var merged = mergePair(cloud, { school: localSchool, taabuur: localTaabuur }, mergeSnap);
+      if (merged.school) {
+        protectPassword(merged.school, localSchool);
+        save(SCHOOL_KEY, merged.school);
+      }
       if (merged.taabuur) save(TAABUUR_KEY, merged.taabuur);
 
-      /* clear dirty BEFORE push; writes during the push re-set it */
-      dirty = false;
-      persistState();
+      /* Defense-in-depth: never push entities already tombstoned in cloud or local */
+      var pushSchool = merged.school ? sanitizeForPush(merged.school, cloud && cloud.school) : merged.school;
+      var pushTaabuur = merged.taabuur ? sanitizeForPush(merged.taabuur, cloud && cloud.taabuur) : merged.taabuur;
 
-      return push(merged.school, merged.taabuur).then(function () {
-        lastSnapshot = { school: merged.school, taabuur: merged.taabuur };
+      /* Do NOT clear dirty before push — only after a confirmed 2xx and only
+         if no local write happened while the push was in flight. */
+      return push(pushSchool, pushTaabuur).then(function () {
+        if (writeGen === genAtPull) dirty = false;
+        lastSnapshot = { school: pushSchool, taabuur: pushTaabuur };
+        if (pushSchool) save(SCHOOL_KEY, pushSchool);
+        if (pushTaabuur) save(TAABUUR_KEY, pushTaabuur);
         lastError = null;
         lastSyncAt = new Date().toISOString();
         persistState();
@@ -409,6 +691,7 @@
 
   function queueWrite() {
     if (AUTOMATED) return;
+    writeGen++;
     dirty = true;
     persistState();
     notify();
