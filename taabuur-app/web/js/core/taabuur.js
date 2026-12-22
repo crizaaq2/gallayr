@@ -217,8 +217,64 @@
       trash: [],
       teacherPerms: {},
       audit: [],
+      gone: [],
       counters: { season: 0, round: 0, classResult: 0, audit: 0 }
     };
+  }
+
+  var TRASH_LINKS = ['classResults', 'criteriaResults', 'participations', 'xiriiriye', 'bestStudent', 'bestXiriiriye', 'tieResolutions'];
+
+  function markGone(db, ids) {
+    if (!db) return;
+    if (!Array.isArray(db.gone)) db.gone = [];
+    var seen = Object.create(null);
+    db.gone.forEach(function (id) { seen[String(id)] = true; });
+    (ids || []).forEach(function (id) {
+      if (id == null || id === '') return;
+      var k = String(id);
+      if (!seen[k]) { seen[k] = true; db.gone.push(k); }
+    });
+  }
+
+  function unmarkGone(db, ids) {
+    if (!db || !Array.isArray(db.gone) || !ids || !ids.length) return;
+    var drop = Object.create(null);
+    ids.forEach(function (id) { if (id != null) drop[String(id)] = true; });
+    db.gone = db.gone.filter(function (id) { return !drop[String(id)]; });
+  }
+
+  function collectEntryGoneIds(entry) {
+    var ids = [];
+    if (!entry) return ids;
+    if (entry.season && entry.season.id != null) ids.push(entry.season.id);
+    if (entry.round && entry.round.id != null) ids.push(entry.round.id);
+    (entry.rounds || []).forEach(function (r) { if (r && r.id != null) ids.push(r.id); });
+    TRASH_LINKS.forEach(function (key) {
+      (entry[key] || []).forEach(function (row) {
+        if (row && row.id != null) ids.push(row.id);
+      });
+    });
+    return ids;
+  }
+
+  function collectRoundGoneIds(db, roundId) {
+    var ids = [roundId];
+    TRASH_LINKS.forEach(function (key) {
+      (db[key] || []).forEach(function (row) {
+        if (row && row.roundId === roundId && row.id != null) ids.push(row.id);
+      });
+    });
+    return ids;
+  }
+
+  function collectSeasonGoneIds(db, seasonId) {
+    var ids = [seasonId];
+    db.rounds.forEach(function (r) {
+      if (r.seasonId === seasonId) {
+        collectRoundGoneIds(db, r.id).forEach(function (id) { ids.push(id); });
+      }
+    });
+    return ids;
   }
 
   function read() {
@@ -228,17 +284,20 @@
         var parsed = JSON.parse(raw);
         if (parsed && parsed.seasons && parsed.rounds) {
           if (!Array.isArray(parsed.trash)) parsed.trash = [];
+          if (!Array.isArray(parsed.gone)) parsed.gone = [];
           return parsed;
         }
       }
     } catch (e) { /* corrupted */ }
     var fresh = emptyDb();
-    write(fresh);
+    /* Seed baseline: no updatedAt stamp, no push */
+    try { localStorage.setItem(DB_KEY, JSON.stringify(fresh)); } catch (e) { /* ignore */ }
     return fresh;
   }
 
   function write(db) {
     try {
+      if (db && typeof db === 'object') db.updatedAt = Date.now();
       localStorage.setItem(DB_KEY, JSON.stringify(db));
       if (window.SupabaseSync) window.SupabaseSync.pushTaabuur(db);
       return true;
@@ -555,6 +614,11 @@
     _esc: esc,
     _pad: pad,
     _clone: clone,
+    _markGone: markGone,
+    _unmarkGone: unmarkGone,
+    _collectEntryGoneIds: collectEntryGoneIds,
+    _collectRoundGoneIds: collectRoundGoneIds,
+    _collectSeasonGoneIds: collectSeasonGoneIds,
     _classStatusLabel: classStatusLabel,
     _roundStatusLabel: roundStatusLabel,
     _commit: commit,
@@ -1937,10 +2001,12 @@
         { trashId: entry.trashId, classResults: entry.classResults.length }, 'Moved to Recycle Bin');
       return T._commit(db, 'Round moved to Recycle Bin with its results');
     } else {
+      var goneRoundIds = T._collectRoundGoneIds(db, roundId);
       TRASH_LINKS.forEach(function (key) {
         db[key] = (db[key] || []).filter(function (x) { return x.roundId !== roundId; });
       });
       db.rounds = db.rounds.filter(function (r) { return r.id !== roundId; });
+      T._markGone(db, goneRoundIds);
 
       T._audit(db, s.id, 'round.purge', 'round', roundId,
         { status: round.status, roundNumber: round.roundNumber }, null, 'Permanently deleted');
@@ -1981,11 +2047,13 @@
         { trashId: entry.trashId, roundCount: seasonRounds.length }, 'Moved to Recycle Bin');
       return T._commit(db, 'Season moved to Recycle Bin with its rounds');
     } else {
+      var goneSeasonIds = T._collectSeasonGoneIds(db, seasonId);
       TRASH_LINKS.forEach(function (key) {
         db[key] = (db[key] || []).filter(function (x) { return seasonRoundIds.indexOf(x.roundId) === -1; });
       });
       db.rounds = db.rounds.filter(function (r) { return r.seasonId !== seasonId; });
       db.seasons = db.seasons.filter(function (s) { return s.id !== seasonId; });
+      T._markGone(db, goneSeasonIds);
 
       T._audit(db, s.id, 'season.purge', 'season', seasonId, { name: season.name },
         { roundCount: seasonRounds.length }, 'Permanently deleted');
@@ -2016,6 +2084,7 @@
       });
     });
     db.trash.splice(idx, 1);
+    T._unmarkGone(db, T._collectEntryGoneIds(entry));
 
     T._audit(db, s.id, 'round.restore', 'round', entry.round.id,
       { trashId: trashId }, { status: entry.round.status, classResults: entry.classResults.length }, 'Restored from Recycle Bin');
@@ -2048,6 +2117,7 @@
       });
     });
     db.trash.splice(idx, 1);
+    T._unmarkGone(db, T._collectEntryGoneIds(entry));
 
     T._audit(db, s.id, 'season.restore', 'season', entry.season.id,
       { trashId: trashId }, { name: entry.season.name, roundCount: entry.rounds.length }, 'Restored from Recycle Bin');
@@ -2063,7 +2133,16 @@
     db.trash.forEach(function (e, i) { if (e.trashId === trashId) idx = i; });
     if (idx === -1) return T._deny('Deleted round not found');
     var entry = db.trash[idx];
+    var goneIds = T._collectEntryGoneIds(entry);
     db.trash.splice(idx, 1);
+    T._markGone(db, goneIds);
+
+    if (entry.season) {
+      T._audit(db, s.id, 'season.purge', 'season', entry.season.id,
+        { trashId: trashId, name: entry.season.name, roundCount: (entry.rounds || []).length },
+        null, 'Permanently deleted');
+      return T._commit(db, 'Season permanently deleted — it cannot be restored');
+    }
 
     T._audit(db, s.id, 'round.purge', 'round', entry.round.id,
       { trashId: trashId, roundNumber: entry.round.roundNumber }, null, 'Permanently deleted');
@@ -2520,6 +2599,7 @@
         download('taabuur-season-' + escHtml(season.name).replace(/\s+/g, '-') + '-archive.json', JSON.stringify(archive, null, 2));
       } catch (e) { /* download may not be available in all environments */ }
     }
+    var goneCloseIds = T._collectSeasonGoneIds(db, seasonId);
     db.rounds = db.rounds.filter(function (r) { return r.seasonId !== seasonId; });
     var roundIds2 = rounds.map(function (r) { return r.id; });
     db.classResults = db.classResults.filter(function (cr) { return roundIds2.indexOf(cr.roundId) === -1; });
@@ -2532,6 +2612,7 @@
     season.status = 'closed';
     season.archivedAt = new Date().toISOString();
     db.seasons = db.seasons.filter(function (s) { return s.id !== seasonId; });
+    T._markGone(db, goneCloseIds);
     T._audit(db, s.id, 'season.close', 'season', seasonId, { name: season.name },
       { roundCount: rounds.length, archived: opts.download !== false }, 'Season closed and exported');
     return T._commit(db, 'Season closed — results archived');
