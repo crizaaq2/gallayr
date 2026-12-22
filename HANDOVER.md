@@ -106,6 +106,17 @@ node "/root/Craft Anything/gallayr-ekulmis-com/app/tests/e2e/taabuur-smoke.js"
 - Xiriiriyeye: teacher list ≡ admin list. Teacher ≡ admin participants **waa la isku mid** (xiriiriye parity waa la iska daayay — requirement ma ahayn).
 - Deep-links, notifications, season results (D7/D8), notes (D3, DATA_VERSION 6) — dhammeystiran.
 
+### Cilad #4 — Cloud reverse + permanent-delete resurrection (2026-12-22) ✅
+- **Muuqaal:** Supabase `app_state` waxay dib u noqotay `SEA0001 Wajiga 2aad` (old); WAREEGGA 2AAD way ka maqneed. Website live ahaa mid `sanitizeForPush` la'aan.
+- **Sabab:** client hore oo `gone`/`sanitizeForPush` la'aan ayaa push-gareeyay; GitHub Pages sidoo kale build hore ayuu ahaa.
+- **Xalka:**
+  - Tombstones: `gone` arrays + `_markGone`/`applyGone`/`entityGone`/`sanitizeForPush` in `taabuur.js`, `store.js`, `supabase.js` (app + website + official `app/src`).
+  - App `push` wuxuu isticmaalaa `sanitizeForPush` ka hor upload.
+  - Cloud waa la soo celinnay: keliya `SEA0002 WAREEGGA 2AAD`, `gone` = SEA0001 + RND0001-6 + TCR00001-4.
+  - APK: `/sdcard/Download/Taabuur-TOMBSTONE.apk` (old APKs → `OLD-APK-DO-NOT-INSTALL/`).
+  - Website deploy: commit `c957f07` → GitHub Pages.
+- **Xeer:** mid kasta oo delete permanent (`purge`/close season) waa inuu `gone` ku daraa; push kastana waa inuu `sanitizeForPush` isticmaalaa. Client hore ha la rakibin.
+
 ---
 
 ## 6. Workflow-ka xalinta cilad cusub (waddada la raacayo)
@@ -192,18 +203,3 @@ AI cusub: **akhri faylkaas** → dhammaan key-ada halkaas bay ku jiraan — meel
 ```
 
 **Test scripts-ka hore ee `/tmp/opencode/` — ha ku tiirsan, kuwan `app/tests/` waa kuwa rasmiiga ah.**
-
-## 10. Taabuur APK (Capacitor + GitHub Actions) — 2026-12-18
-
-**App**: Taabuur — offline-first Android app (login dhammaan roles, galitaanka xogta offline, auto-sync Supabase `app_state` sida online lagu galay; taariikhda galitaanka asalka ah waa la ilaaliyaa).
-
-- **Package**: `com.gallayr.taabuur` · **Name**: Taabuur · Teal `#0D9488` + amber `#F59E0B`
-- **Meesha**: `taabuur-app/` (repo root) — web/ (index.html, css/app.css, js/app.js, js/core/{supabase,store,taabuur}.js), tests/, android/ (Capacitor 9.2.0), package.json, capacitor.config.json
-- **Xeerarka systemka**: store.js + taabuur.js byte-identical (ha beddelin) — computeClass/rankClasses/finalSubmit waa la ilaaliyaa
-- **Tests**: `node --check web/js/app.js && node --check web/js/core/supabase.js` + `node tests/test-sync.js` (81/0) + `node tests/test-taabuur.js` (361/0) + CDP flows p3 (31), p4 (36), p5 (32) ALL_PASS
-- **Build APK**: GitHub Actions `.github/workflows/apk.yml` (ubuntu-latest, Node 24, Java 21, `npm ci` → `cap sync` → `gradlew assembleRelease`) — artifact `taabuur-release-apk`
-- **Secrets (GitHub repo)**: `ANDROID_KEYSTORE_B64` (base64 keystore), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` — keystore-ka local-only wuu ku jiraa `taabuur-app/.secrets/` (gitignored) + `app/SECRETS.local.md`
-- **Daaritaanka**: APK-ka ka soo dejiso Actions artifact-ka, ku shub telefoonka; marka ugu horreysa internet ayuu u baahan yahay (bootstrap), kadib fully offline
-- **Looma baahna Android SDK local-ka** — dhammaan build-ka CI-ga ayuu ku dhacaa (host-ka waa aarch64, CI waa x64)
-- **Brand-ka (2026-12-18)**: launcher icons (legacy `ic_launcher`/`ic_launcher_round` + adaptive `ic_launcher_foreground`/`ic_launcher_background` + `ic_launcher_background` color `#0E857B`) iyo splash dhammaan 11 density/landscape/port laga sameeyay `assets/` brand-ka zip-ka (icon-only.png, icon-foreground.png, icon-background.png, splash.png) — generator: `make_brand_assets.py` (res-ka working project). Styles-ka `AppTheme.NoActionBarLaunch` waxaa lagu daray `windowSplashScreenBackground` + `windowSplashScreenAnimatedIcon`.
-- **APK delivery (brand build)**: run `50285520659` (commit `1fa2874`, 2026-12-18) · size 2,110,001 bytes · SHA-256 `e0accf77a3f61935c066164956c67e76d3e5efd165fc14673bc9f185a50c350e` · signed v2, cert `45cc4a1e…` (isla cert-kii hore → update toos ah) · meesha: `/mnt/sdcard/opencode-work/Taabuur-Apk/Taabuur-v1.0.apk`
