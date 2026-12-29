@@ -147,7 +147,7 @@ node "/root/Craft Anything/gallayr-ekulmis-com/app/tests/e2e/taabuur-smoke.js"
 - ❌ Framework/bundler ha keenin — vanilla JS kaliya.
 - ❌ Static site kaliya — APK/Android ha la taaban (mid kale wuu leeyahay).
 - ✅ Dhammaan ciladaha: **fix yar + tests + deliver + report**.
-- Credentials: admin `admin`/`admin12345`; teachers `TCH001`–`TCH006`/`teacher123`; parent `PSTD0109`/`parent123`.
+- Credentials: **`SECRETS.local.md`** (faylkaas keliya — ha daabicin, ha ku qorin doc kale).
 
 ### Decisions D1–D8 (DECISIONS.md wey ka muuqdaan)
 D1 taabuurHome exactly 4 cards · D2 Option A (published-only) · D3 notes in `db.taabuurNotes`, DATA_VERSION 6 · D4 `audience:'teachers'` · D5 deep-link route · D7 exam→`results` · D8 season best = award-tally leader.
@@ -185,7 +185,7 @@ unset T H
 AI cusub: **akhri faylkaas** → dhammaan key-ada halkaas bay ku jiraan — meel kale u eegin.
 - `SECRETS.local.md` **LOCAL kaliya** — ha loo gudbin `src/`, `dist/`, `Copy website/`, ama GitHub (repo public yahay, key-ka waa la qaadan karaa).
 - `HANDOVER.md` (kan) wuxuu ku qoraa kaliya **halka laga helo** — isaguna wuu public ah yahay.
-- App logins (`admin`/`teacher123`/`parent123`) way ku jiraan `SECRETS.local.md`.
+- App logins dhammaantood way ku jiraan `SECRETS.local.md`.
 
 ---
 

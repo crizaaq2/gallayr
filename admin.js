@@ -1106,7 +1106,7 @@
 
   $('resetDataBtn').addEventListener('click', function () {
     openModal('Reset data?',
-      '<p style="margin:0;font-size:13.5px;line-height:20px">All students, results, attendance and activity will be restored to the original student list (names + IDs) and default teacher accounts. Your theme is kept; your admin password returns to <strong>admin12345</strong>.</p>',
+      '<p style="margin:0;font-size:13.5px;line-height:20px">All students, results, attendance and activity will be restored to the original student list (names + IDs) and default teacher accounts. Your theme is kept; your admin password returns to the built-in default (see <strong>SECRETS.local.md</strong>).</p>',
       function () {
         School.reset();
         closeModal();

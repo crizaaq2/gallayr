@@ -150,7 +150,7 @@ student list; four feedback items had to be resolved.
 **Decision:**
 - **Seed:** 91 real students (Grades 4–7, `STD0109`–`STD0218`) with names + IDs only —
   no marks, no attendance, no activity. Parents are derived (`P` + student ID,
-  password `parent123`). Existing browsers migrate in place (`dataVersion` 2): only the
+  default parent password — see `SECRETS.local.md`). Existing browsers migrate in place (`dataVersion` 2): only the
   theme and admin password are carried over; the Taabuur test key is wiped.
 - **Classes:** default `Grade 4, Grade 5, Grade 6, Grade 7`, ordered by grade number;
   `School.addClass` / `School.removeClass` (admin-only; removal blocked while students or

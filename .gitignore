@@ -6,3 +6,14 @@ Screenshot_*.jpg
 
 # Secrets — never publish
 SECRETS.local.md
+
+# Extra secret patterns — never publish
+.env
+.env.*
+*.local.md
+secrets*
+*SECRETS*
+!SECRETS.local.md.example
+
+# Local data backups — contain student data, never commit
+backups/

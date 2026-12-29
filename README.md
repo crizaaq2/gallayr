@@ -5,13 +5,16 @@ browser (localStorage), so it runs with any static file server — no backend re
 
 ## Build & run
 
+This repository **is** the site (static files at the root — no build step). Serve it with
+any static file server, e.g.:
+
 ```sh
-npm install
-npm run build
-npx serve dist
+npx serve .
+# or: python3 -m http.server 8080
 ```
 
-Then open the site at the root of the served folder.
+Then open the site at the root of the served folder. (The packaged source tree with
+`build.js`, unit tests and e2e lives outside this repo — see `HANDOVER.md` §9.)
 
 ## Pages
 
@@ -27,17 +30,21 @@ Then open the site at the root of the served folder.
 
 ## Credentials
 
-| Role | ID | Password |
-| --- | --- | --- |
-| Admin | `admin` | `admin12345` |
-| Teacher (demo) | `TCH001` … `TCH006` | `teacher123` |
-| Parent (demo) | `P` + student ID, e.g. `PSTD0109` | `parent123` |
+Login IDs and passwords are **not published**. They live in the local, git-ignored
+`SECRETS.local.md` (see `HANDOVER.md` §🔑). Shapes:
 
-Example: student `STD0109` → parent `PSTD0109` / `parent123`.
+- Admin: username `admin`
+- Teachers: IDs `TCH001` … (admin can add more)
+- Parents: `P` + student ID, e.g. student `STD0109` → parent `PSTD0109`
 
-The database ships with **91 real students** (Grades 4–7, IDs `STD0109`–`STD0218`, names +
-IDs only — no marks) and four classes: **Grade 4, Grade 5, Grade 6, Grade 7** (admin can add
-or remove classes in Settings). New IDs are allocated lowest-free: the next student created
+Default passwords ship once for first setup — **change them after first sign-in**
+(Admin → Settings → password / teacher key reset). Report a leaked password by rotating
+it, not by documenting it.
+
+The database ships with the school's seeded roster — **91 students** (Grades 4–7,
+IDs `STD0109`–`STD0218`, names + IDs only — no marks) — and four classes:
+**Grade 4, Grade 5, Grade 6, Grade 7** (admin can add or remove classes in Settings).
+New IDs are allocated lowest-free: the next student created
 gets `STD0001`, a deleted `STD0150` is reused by the following creation; teachers get
 `TCH007`, `TCH008` …
 
@@ -99,13 +106,16 @@ permissions, audit) — the UI only renders it. Data is stored separately in
 
 Scores: `system = 25 − criteria − time` (time deduction = `min(time_cap, over/under rates)`),
 `class total = system + judge` (max 30). Final Submit is blocked until all four classes are
-Submitted/Absent, ties are ordered, and both winner decisions are recorded. Unit tests:
-`node /tmp/opencode/test-taabuur.js` (206 assertions); browser flow:
-`node /tmp/opencode/e2e/taabuur-smoke.js` (44 assertions). Design notes: `DECISIONS.md`;
-optional ideas: `SUGGESTIONS.md`; Somali guide: `GUIDE-Taabuur.md`.
+Submitted/Absent, ties are ordered, and both winner decisions are recorded. Unit tests
+(`test-taabuur.js`, `test-sync.js`) and the browser e2e flow
+(`e2e/taabuur-smoke.js`) run in the source tree with plain `node`. Design notes:
+`DECISIONS.md`; optional ideas: `SUGGESTIONS.md`; Somali guide: `GUIDE-Taabuur.md`;
+security notes: `SECURITY.md`; upgrade plan: `UPGRADE-PLAN.md`.
 
 ## Resetting data
 
 Admin → **Settings** → *Reset data* restores the original student list (names + IDs) and
 default teacher accounts, clears results/attendance/activity, keeps the theme, and returns
-the admin password to `admin12345`.
+the admin password to the built-in default (see `SECRETS.local.md`).
+
+**Export a backup (JSON) before resetting** — the reset cannot be undone.
