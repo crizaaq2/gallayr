@@ -930,18 +930,6 @@
     return out;
   }
 
-  function finalizerRow(round) {
-    var teachers = window.School.listTeachers();
-    var cur = round.finalizerId || '';
-    return '<div class="card"><h3>Qofka dhammaystiraya</h3>' +
-      '<div class="muted" style="margin-bottom:8px">Maamulka wuu dhammaystiri karaa mar kasta; macallinka wuxuu u baahan yahay awoodda Finalize.</div>' +
-      '<select id="finalizer-sel"><option value="">— Maamulka —</option>' +
-      teachers.map(function (t) {
-        return '<option value="' + esc(t.id) + '"' + (cur === t.id ? ' selected' : '') + '>' +
-          esc(t.name || t.id) + '</option>';
-      }).join('') + '</select></div>';
-  }
-
   function tiePanel(st, round) {
     var T = window.Taabuur;
     if (tieOrderRound !== round.id) {
@@ -1036,7 +1024,7 @@
     out += '<button class="btn primary block" id="fin-submit"' +
       (st.canFinalize && st.ready ? '' : ' disabled') + '>Dhammaystir &amp; Daabac</button>';
     if (!st.canFinalize) {
-      out += '<div class="muted center mt">Dhammaystirista wuxuu u baahan yahay awoodda Finalize ama Maamulka.</div>';
+      out += '<div class="muted center mt">Dhammaystirista wuxuu u baahan yahay awoodaha Add iyo Edit ama Maamulka.</div>';
     }
     return out;
   }
@@ -1052,9 +1040,6 @@
       return out;
     }
     out += monitorTable(round);
-    if (isAdmin && ['published', 'archived'].indexOf(round.status) === -1) {
-      out += finalizerRow(round);
-    }
     out += finalizePanel(round, s);
     if (isAdmin && ['open', 'inProgress', 'ready'].indexOf(round.status) !== -1) {
       out += '<div class="round-actions"><button class="btn danger block" id="round-close">Xir Wareegga</button></div>' +
@@ -1667,16 +1652,6 @@
       };
     }
 
-    /* finalizer select (admin, round detail) */
-    var fs = document.getElementById('finalizer-sel');
-    if (fs) {
-      fs.onchange = function () {
-        var res = window.Taabuur.setFinalizer(detail, fs.value || null);
-        if (res && res.ok !== false) toast('Qofka dhammaystiraha waa la beddelay', 'ok');
-        else toast((res && res.error) || 'Khalad', 'err');
-        render();
-      };
-    }
   }
 
   function refreshXirBadge() {

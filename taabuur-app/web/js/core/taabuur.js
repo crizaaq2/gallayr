@@ -339,7 +339,7 @@
   function ok(result) { return result || { ok: true }; }
 
   function defaultPerms() {
-    return { view: true, add: false, edit: false, finalize: false, classes: [], rounds: 'all', ownClass: true };
+    return { view: true, add: false, edit: false, accessSeason: false, classes: [], rounds: 'all', ownClass: true };
   }
 
   function normalizePerms(p) {
@@ -349,7 +349,7 @@
       view: p.view !== false,
       add: !!p.add,
       edit: !!p.edit && !!p.add,
-      finalize: !!p.finalize,
+      accessSeason: !!p.accessSeason,
       classes: Array.isArray(p.classes) ? p.classes.slice() : [],
       rounds: p.rounds === 'all' || Array.isArray(p.rounds) ? p.rounds : 'all',
       ownClass: p.ownClass !== false
@@ -461,8 +461,16 @@
     if (isAdmin(s)) return { ok: true };
     if (!isTeacher(s)) return deny('Not allowed');
     var perms = permsFor(s.id);
-    if (!perms.add || !perms.finalize) return deny('You do not have the Finalize permission');
-    if (!round || round.finalizerId !== s.id) return deny('You are not the Finalizer of this round');
+    if (!perms.add || !perms.edit) return deny('You need the Add and Edit permissions to publish');
+    return { ok: true };
+  }
+
+  /* Season-management gate: admin, or a teacher granted Access Season. */
+  function requireSeasonManage(s) {
+    if (!s) return deny('Not signed in');
+    if (isAdmin(s)) return { ok: true };
+    if (!isTeacher(s)) return deny('Not allowed');
+    if (!permsFor(s.id).accessSeason) return deny('You do not have the Access Season permission');
     return { ok: true };
   }
 
@@ -600,6 +608,7 @@
     _requireEdit: requireEdit,
     _requireView: requireView,
     _requireFinalize: requireFinalize,
+    _requireSeasonManage: requireSeasonManage,
     _getClassResult: getClassResult,
     _ensureClassResult: ensureClassResult,
     _criteriaResultsFor: criteriaResultsFor,
@@ -707,7 +716,8 @@
 
   T.createSeason = function (payload) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can create a season');
+    var gate = T._requireSeasonManage(s);
+    if (!gate.ok) return T._deny(gate.error);
     payload = payload || {};
     var name = String(payload.name || '').trim();
     if (!name) return T._deny('Season name is required');
@@ -756,7 +766,8 @@
 
   T.updateSeason = function (seasonId, payload) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can change a season');
+    var gate = T._requireSeasonManage(s);
+    if (!gate.ok) return T._deny(gate.error);
     var db = T._read();
     var season = T._getSeason(db, seasonId);
     if (!season) return T._deny('Season not found');
@@ -801,7 +812,8 @@
 
   T.archiveSeason = function (seasonId, reason) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can archive a season');
+    var gate = T._requireSeasonManage(s);
+    if (!gate.ok) return T._deny(gate.error);
     var db = T._read();
     var season = T._getSeason(db, seasonId);
     if (!season) return T._deny('Season not found');
@@ -850,7 +862,8 @@
 
   T.createRound = function (seasonId, payload) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can create rounds');
+    var gate = T._requireSeasonManage(s);
+    if (!gate.ok) return T._deny(gate.error);
     var db = T._read();
     var season = T._getSeason(db, seasonId);
     if (!season || season.status !== 'active') return T._deny('Active season not found');
@@ -882,7 +895,8 @@
 
   T.updateRoundSetup = function (roundId, payload) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can change round setup');
+    var gate = T._requireSeasonManage(s);
+    if (!gate.ok) return T._deny(gate.error);
     payload = payload || {};
     var db = T._read();
     var round = T._getRound(db, roundId);
@@ -923,7 +937,8 @@
 
   T.openRound = function (roundId) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can open a round');
+    var gate = T._requireSeasonManage(s);
+    if (!gate.ok) return T._deny(gate.error);
     var db = T._read();
     var round = T._getRound(db, roundId);
     if (!round) return T._deny('Round not found');
@@ -941,7 +956,8 @@
 
   T.closeRound = function (roundId) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can close a round');
+    var gate = T._requireSeasonManage(s);
+    if (!gate.ok) return T._deny(gate.error);
     var db = T._read();
     var round = T._getRound(db, roundId);
     if (!round) return T._deny('Round not found');
@@ -949,26 +965,6 @@
     round.status = 'draft';
     T._audit(db, s.id, 'round.close', 'round', roundId, null, { status: 'draft' }, '');
     return T._commit(db, 'Round closed');
-  };
-
-  T.setFinalizer = function (roundId, teacherId) {
-    var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can assign a Finalizer');
-    var db = T._read();
-    var round = T._getRound(db, roundId);
-    if (!round) return T._deny('Round not found');
-    if (['published', 'archived'].indexOf(round.status) !== -1) return T._deny('Round is locked');
-    if (teacherId) {
-      var t = window.School.getTeacher(teacherId);
-      if (!t) return T._deny('Teacher not found');
-      var p = T._permsFor(teacherId);
-      if (!p.add || !p.finalize) return T._deny('That teacher needs both Add and Finalize permissions');
-    }
-    var before = round.finalizerId;
-    round.finalizerId = teacherId || null;
-    T._audit(db, s.id, 'round.finalizer', 'round', roundId, { finalizerId: before },
-      { finalizerId: round.finalizerId }, '');
-    return T._commit(db, teacherId ? 'Finalizer assigned' : 'Finalizer cleared');
   };
 
   T.setXiriiriye = function (payload) {
@@ -1799,7 +1795,12 @@
 
   T.resolveTie = function (roundId, order, reason) {
     var s = T._session();
-    if (!T._isAdmin(s)) return T._deny('Only the administrator can resolve a tie');
+    if (!s) return T._deny('Not signed in');
+    if (!T._isAdmin(s)) {
+      if (!T._isTeacher(s)) return T._deny('Not allowed');
+      var tp = T._permsFor(s.id);
+      if (!tp.edit) return T._deny('You need the Edit permission to resolve a tie');
+    }
     if (!Array.isArray(order) || order.length !== T.COMP_CLASSES.length) {
       return T._deny('Provide the full order of the four classes');
     }
@@ -2629,7 +2630,7 @@
       view: perms.view !== false,
       add: !!perms.add,
       edit: !!perms.edit && !!perms.add,
-      finalize: !!perms.finalize,
+      accessSeason: !!perms.accessSeason,
       classes: Array.isArray(perms.classes) ? perms.classes.filter(function (c) {
         return T.COMP_CLASSES.some(function (cc) { return cc.id === c; });
       }) : [],

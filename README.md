@@ -88,15 +88,17 @@ permissions, audit) — the UI only renders it. Data is stored separately in
 `localStorage` key `gallayr_taabuur_db_v1` and never touches existing school data.
 
 - **Admin → Taabuur** — season & rounds (settings, 3–4 criteria, `sum + time_cap = 25`
-  checked at Open), teacher permissions (View / Add / Edit / Finalize, classes & rounds,
-  `ownClass` block), live monitor, Finalizer assignment, tie ordering, publish/reopen,
+  checked at Open), teacher permissions (View / Add / Edit / Access Season, classes &
+  rounds, `ownClass` block), live monitor, tie ordering, publish/reopen,
   audit log, and CSV exports (round, participation, season, student history, audit).
 - **Teacher → Taabuur / Enter Marks** — rounds they are assigned to; **Student Marks**
   (search existing students only, ratings Liita 1 / Dhexe 2 / Fiican 3, one Xiriiriye per
   class with participation confirmation), **Class Marks** (Start/End or manual time with
   reason, ✔/✖ criteria, Judge Mark 1–5, live score preview), **Rounds** status, and
-  **Finalization** for the round's Finalizer (winner candidates, no-award decisions,
-  Final Submit = publish).
+  **Finalization** for teachers with Add + Edit (winner candidates, no-award decisions,
+  Final Submit = publish; ties resolved by Edit or Admin). Teachers granted **Access
+  Season** can also manage the season lifecycle (create/archive seasons, add rounds,
+  edit setup, open/close rounds).
 - **`/results/`** — published rounds are listed publicly with ranks, medals, totals and
   Best Student / Best Xiriiriye winners.
 - Round workflow: `Draft → Open → In Progress → Ready for Finalization → Published`

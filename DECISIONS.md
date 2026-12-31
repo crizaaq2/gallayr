@@ -165,3 +165,31 @@ student list; four feedback items had to be resolved.
   (any status) with statuses only, may open published results, and are denied
   `monitorRound` (except published), `finalizationStatus`, `previewClassScore`,
   `searchStudents` and `overview`; the home cards never show "Enter marks" without Add.
+
+## 18. Remove `finalize` / Finalizer; Add + Edit publishes; new `accessSeason`
+
+**Decision:** the `finalize` permission and the per-round Finalizer concept are removed
+entirely (UI, gates, `T.setFinalizer`). They are replaced by two coherent rules:
+
+- **Final Submit + Best Student / Best Xiriiriye selection** — any teacher holding
+  **Add + Edit** together, or the administrator. `requireFinalize` now checks
+  `add && edit`; no round needs a Finalizer (`finalizerId` stays on records as a legacy
+  `null` for data compatibility; `publishedBy` keeps the audit trail).
+- **`accessSeason`** — a new permission checkbox in the admin permissions table (it
+  replaces the Finalize column). It gates the season/round lifecycle APIs only:
+  `createSeason`, `updateSeason`, `archiveSeason`, `createRound`, `updateRoundSetup`,
+  `openRound`, `closeRound` (new `requireSeasonManage` gate). Destructive operations
+  (delete round/season, purge, restore, reopen, closeSeason, markAbsent) remain
+  administrator-only.
+- **Tie resolution** — administrator or any teacher with **Edit** (`resolveTie`).
+  Because Final Submit already requires Edit, an authorized publisher can always
+  resolve their own round's tie — no deadlock, no cross-role dependency.
+- The teacher portal gains tie-ordering UI in the Finalisation tab (Edit holders) and a
+  season-manager view (Add Round, round Setup modal, Open/Close, Archive, New Season)
+  for Access Season holders; the admin portal keeps its existing tie/setup UIs minus the
+  deleted Finalizer panel.
+
+**Rationale:** the Finalizer created an unnecessary third role that had to be assigned
+per round and could deadlock Final Submit (assignee absent, nobody published). Add + Edit
+already implies a trusted, marks-entering teacher; Access Season cleanly separates
+"can manage the competition calendar" from "can edit marks".

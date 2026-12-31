@@ -1596,8 +1596,7 @@
       roundsHtml = '<div class="round-grid">' + ov.rounds.map(function (r) {
         return '<button class="round-card" type="button" data-action="open-round" data-round="' + r.id + '">' +
           '<div class="round-card-top"><strong>Round ' + r.roundNumber + '</strong>' + roundBadge(r.status) + '</div>' +
-          '<span class="round-card-meta">' + UI.esc(r.date || 'No date') +
-          (r.finalizerId ? ' · Finalizer: ' + UI.esc(tName(r.finalizerId)) : '') + '</span>' +
+          '<span class="round-card-meta">' + UI.esc(r.date || 'No date') + '</span>' +
           '</button>';
       }).join('') + '</div>';
     }
@@ -1772,9 +1771,9 @@
       '<div class="toolbar" style="width:100%"><div class="search">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
       '<input class="input" type="search" id="taabPermSearch" placeholder="Search teacher…"></div>' +
-      '<span class="hint">View = published results only · Add = Enter Marks · Edit = corrections with reason · Finalize = Final Submit</span></div></div>' +
+      '<span class="hint">View = published results only · Add = Enter Marks · Edit = corrections + Final Submit · Access Season = manage seasons/rounds</span></div></div>' +
       '<div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr>' +
-      '<th>#</th><th>Teacher</th><th>View</th><th>Add</th><th>Edit</th><th>Finalize</th><th>Classes</th><th>Own class</th><th>Rounds</th><th style="text-align:right">Action</th>' +
+      '<th>#</th><th>Teacher</th><th>View</th><th>Add</th><th>Edit</th><th>Access Season</th><th>Classes</th><th>Own class</th><th>Rounds</th><th style="text-align:right">Action</th>' +
       '</tr></thead><tbody id="taabPermsBody">' +
       res.teachers.map(function (t, i) { return permRow(t, rounds, i); }).join('') +
       '</tbody></table></div></div></div>';
@@ -1808,7 +1807,7 @@
       '<td><input type="checkbox" data-perm="view"' + (p.view ? ' checked' : '') + '></td>' +
       '<td><input type="checkbox" data-perm="add"' + (p.add ? ' checked' : '') + '></td>' +
       '<td><input type="checkbox" data-perm="edit"' + (p.edit ? ' checked' : '') + '></td>' +
-      '<td><input type="checkbox" data-perm="finalize"' + (p.finalize ? ' checked' : '') + '></td>' +
+      '<td><input type="checkbox" data-perm="accessSeason"' + (p.accessSeason ? ' checked' : '') + ' title="Create/edit seasons, rounds and criteria; open/close rounds"></td>' +
       '<td><div class="chip-row">' + classBoxes + '</div></td>' +
       '<td><input type="checkbox" data-perm="ownClass"' + (p.ownClass ? ' checked' : '') + ' title="Score the class they are responsible for"></td>' +
       '<td>' + roundsSel +
@@ -2026,25 +2025,7 @@
         '<button class="btn btn-primary btn-sm" type="button" data-action="save-setup">Save setup</button></div>') +
       '</div></div>' : '';
 
-    /* finalizer */
-    var finalizerHtml = '';
-    if (isAdmin) {
-      var permsRes = Taabuur.listTeacherPerms();
-      var eligible = permsRes.ok ? permsRes.teachers.filter(function (t) { return t.perms.add && t.perms.finalize; }) : [];
-      finalizerHtml = '<div class="panel"><div class="panel-head"><h4>Finalizer</h4>' +
-        '<span class="hint">Kaliya macallinkaas ama Admin ayaa samayn karaa Final Submit</span></div>' +
-        '<div class="panel-body"><div class="toolbar">' +
-        '<select class="select" id="trFinalizer" style="max-width:280px">' +
-        '<option value="">— Admin keliya —</option>' +
-        eligible.map(function (t) {
-          return '<option value="' + t.id + '"' + (round.finalizerId === t.id ? ' selected' : '') + '>' +
-            UI.esc(t.name) + ' (' + t.id + ')</option>';
-        }).join('') + '</select>' +
-        (eligible.length ? '' : '<span class="hint">No teacher has Add + Finalize yet — grant it in Teachers &amp; Permissions.</span>') +
-        '</div></div></div>';
-    }
-
-    host.innerHTML = settingsForm + criteriaHtml + finalizerHtml;
+    host.innerHTML = settingsForm + criteriaHtml;
   }
 
   function renderTrMonitor(round) {
@@ -2152,7 +2133,7 @@
       submitHtml = '<div class="panel"><div class="panel-body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
         '<button class="btn btn-primary" type="button" data-action="final-submit"' +
         (!st.canFinalize || !st.ready ? ' disabled' : '') + '>🏁 Final Submit &amp; Publish</button>' +
-        '<span class="hint">' + (!st.canFinalize ? 'Only Admin or the round Finalizer can publish.'
+        '<span class="hint">' + (!st.canFinalize ? 'You need the Add + Edit permissions to publish.'
           : !st.ready ? 'Resolve the blockers above first.' : 'This publishes the result immediately.') + '</span>' +
         '</div></div>';
     }
@@ -2377,7 +2358,7 @@
       }
       var res = Taabuur.setTeacherPerms(tid, {
         view: permVal('view'), add: permVal('add'), edit: permVal('edit'),
-        finalize: permVal('finalize'), ownClass: permVal('ownClass'),
+        accessSeason: permVal('accessSeason'), ownClass: permVal('ownClass'),
         classes: classes, rounds: roundsVal
       });
       if (!res.ok) return UI.toast(res.error, true);
@@ -2408,16 +2389,6 @@
           UI.toast(rPurge.message || 'Permanently deleted');
           renderTaabTrash();
         }, 'Delete forever');
-    }
-  });
-
-  /* change events: finalizer */
-  taabSection.addEventListener('change', function (event) {
-    var t = event.target;
-    if (t.id === 'trFinalizer' && state.roundId) {
-      var res = Taabuur.setFinalizer(state.roundId, t.value || null);
-      if (!res.ok) return UI.toast(res.error, true);
-      UI.toast(t.value ? 'Finalizer assigned' : 'Finalizer cleared');
     }
   });
 

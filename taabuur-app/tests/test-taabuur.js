@@ -7,8 +7,8 @@ global.localStorage = {
 };
 global.window = global;
 
-require('/root/Craft Anything/gallayr-ekulmis-com/taabuur-app/web/js/core/store.js');
-require('/root/Craft Anything/gallayr-ekulmis-com/taabuur-app/web/js/core/taabuur.js');
+require('../web/js/core/store.js');
+require('../web/js/core/taabuur.js');
 
 const S = window.School;
 const T = window.Taabuur;
@@ -217,10 +217,10 @@ const round = T.listRounds(season.id)[0];
 const R1 = round.id;
 
 // permissions: grant teachers
-T.setTeacherPerms('TCH001', { view: true, add: true, edit: true, finalize: false, classes: [], rounds: 'all', ownClass: true }); // grade5,grade6 own
-T.setTeacherPerms('TCH004', { view: true, add: true, edit: false, finalize: false, classes: ['grade4', 'grade7'], rounds: 'all', ownClass: true }); // explicit scope
-T.setTeacherPerms('TCH002', { view: true, add: true, edit: false, finalize: false, classes: ['grade4', 'grade7'], rounds: 'all', ownClass: false }); // own class blocked (owns grade7)
-T.setTeacherPerms('TCH005', { view: true, add: true, edit: true, finalize: true, classes: ['grade4'], rounds: [R1], ownClass: false }); // finalizer candidate
+T.setTeacherPerms('TCH001', { view: true, add: true, edit: true, accessSeason: false, classes: [], rounds: 'all', ownClass: true }); // grade5,grade6 own
+T.setTeacherPerms('TCH004', { view: true, add: true, edit: false, accessSeason: false, classes: ['grade4', 'grade7'], rounds: 'all', ownClass: true }); // explicit scope
+T.setTeacherPerms('TCH002', { view: true, add: true, edit: false, accessSeason: false, classes: ['grade4', 'grade7'], rounds: 'all', ownClass: false }); // own class blocked (owns grade7)
+T.setTeacherPerms('TCH005', { view: true, add: true, edit: true, accessSeason: false, classes: ['grade4'], rounds: [R1], ownClass: false }); // publish candidate (add+edit)
 
 function studentsOfClass(compId) {
   const cc = T.COMP_CLASSES.find(c => c.id === compId);
@@ -251,7 +251,7 @@ S.setSession({ role: 'teacher', id: 'TCH002', name: 'Abdirahman Ali', at: Date.n
   ok(other.ok, 'non-own listed class still allowed');
   /* demote TCH002 to View-only for the permission checks */
   S.loginAdmin('admin', 'admin12345');
-  T.setTeacherPerms('TCH002', { view: true, add: false, edit: false, finalize: false, classes: [], rounds: 'all', ownClass: true });
+  T.setTeacherPerms('TCH002', { view: true, add: false, edit: false, accessSeason: false, classes: [], rounds: 'all', ownClass: true });
 }
 S.setSession({ role: 'teacher', id: 'TCH002', name: 'Abdirahman Ali', at: Date.now() });
 {
@@ -345,17 +345,17 @@ S.setSession({ role: 'teacher', id: 'TCH004', name: 'Mohamed Jama', at: Date.now
 /* ============ 16.4 permissions ============ */
 console.log('--- 16.4 permissions ---');
 {
-  // teacher cannot create rounds / criteria / students
+  // teacher without accessSeason cannot create rounds / criteria / open
   const r = T.createRound(season.id, {});
-  ok(!r.ok && /administrator/.test(r.error), 'teacher cannot create round');
+  ok(!r.ok && /Access Season/.test(r.error), 'teacher cannot create round: ' + r.error);
   const s = T.updateRoundSetup(R1, { criteria: [{ id: 'CR1', label: 'X', points: 7 }, { id: 'CR2', label: 'Y', points: 7 }, { id: 'CR3', label: 'Z', points: 7 }] });
-  ok(!s.ok && /administrator/.test(s.error), 'teacher cannot change criteria');
+  ok(!s.ok && /Access Season/.test(s.error), 'teacher cannot change criteria: ' + s.error);
   const o = T.openRound(T.listRounds(season.id)[1].id);
-  ok(!o.ok && /administrator/.test(o.error), 'teacher cannot open round');
+  ok(!o.ok && /Access Season/.test(o.error), 'teacher cannot open round: ' + o.error);
 
   // edit requires add
   S.loginAdmin('admin', 'admin12345');
-  T.setTeacherPerms('TCH006', { view: true, add: false, edit: true, finalize: false, classes: ['grade4'], rounds: 'all', ownClass: false });
+  T.setTeacherPerms('TCH006', { view: true, add: false, edit: true, accessSeason: false, classes: ['grade4'], rounds: 'all', ownClass: false });
   S.setSession({ role: 'teacher', id: 'TCH006', name: 'Yusuf Omar', at: Date.now() });
   const e = T.saveClassMarks({ roundId: R1, classId: 'grade4', judgeMark: 3 }, 'trying');
   ok(!e.ok && /Add/.test(e.error), 'edit without add → denied (' + e.error + ')');
@@ -459,22 +459,21 @@ S.loginAdmin('admin', 'admin12345');
   ok(st.xCandidates.length === 4, 'xiriiriye candidates = participated only: ' + st.xCandidates.length);
 }
 
-// non-finalizer teacher cannot finalize
-S.setSession({ role: 'teacher', id: 'TCH001', name: 'Fatima', at: Date.now() });
-{
-  const r = T.selectBestStudent(R1, { studentId: 'x' });
-  ok(!r.ok && /Finalizer|Finalize/.test(r.error), 'non-finalizer teacher denied: ' + r.error);
-  const f = T.finalSubmit(R1);
-  ok(!f.ok, 'non-finalizer teacher denied final submit');
-}
-
-// teacher without finalize permission denied even if assigned
-S.loginAdmin('admin', 'admin12345');
-T.setFinalizer(R1, 'TCH004'); // has add, no finalize perm
+// teacher without Edit cannot finalize (TCH004: add only)
 S.setSession({ role: 'teacher', id: 'TCH004', name: 'Mohamed', at: Date.now() });
 {
   const r = T.selectBestStudent(R1, { studentId: 'x' });
-  ok(!r.ok && /Finalize/.test(r.error), 'assigned but no Finalize perm denied: ' + r.error);
+  ok(!r.ok && /Add and Edit/.test(r.error), 'add-only teacher denied winner selection: ' + r.error);
+  const f = T.finalSubmit(R1);
+  ok(!f.ok && /Add and Edit/.test(f.error), 'add-only teacher denied final submit: ' + f.error);
+  ok(!T.finalizationStatus(R1).canFinalize, 'add-only teacher canFinalize false');
+}
+
+// teacher without Add cannot finalize either (TCH006: edit only)
+S.setSession({ role: 'teacher', id: 'TCH006', name: 'Yusuf Omar', at: Date.now() });
+{
+  const r = T.selectBestStudent(R1, { studentId: 'x' });
+  ok(!r.ok && /Add and Edit/.test(r.error), 'edit-only teacher denied winner selection: ' + r.error);
 }
 
 // admin can select; final submit without decisions denied
@@ -484,22 +483,21 @@ S.loginAdmin('admin', 'admin12345');
   ok(!early.ok && /Best Student/.test(early.error), 'final submit without winners denied');
 }
 
-// assign proper finalizer: TCH005 (add+finalize, round scope R1) — but finalizer must be able to see all? finalizer only selects winners; allow.
-T.setTeacherPerms('TCH005', { view: true, add: true, edit: true, finalize: true, classes: ['grade4'], rounds: [R1], ownClass: false });
-T.setFinalizer(R1, 'TCH005');
+// add+edit teacher (TCH005, round scope R1) publishes — no Finalizer assignment needed
+T.setTeacherPerms('TCH005', { view: true, add: true, edit: true, accessSeason: false, classes: ['grade4'], rounds: [R1], ownClass: false });
 S.setSession({ role: 'teacher', id: 'TCH005', name: 'Amina', at: Date.now() });
 {
   const st = T.finalizationStatus(R1);
-  ok(st.canFinalize, 'assigned finalizer can finalize');
+  ok(st.canFinalize, 'add+edit teacher can finalize');
   const stStudents = T.finalizationStatus(R1).goodStudents;
   const pick = T.selectBestStudent(R1, { studentId: stStudents[0].studentId });
-  ok(pick.ok, 'finalizer selects Best Student');
+  ok(pick.ok, 'add+edit teacher selects Best Student: ' + (pick.ok ? 'ok' : pick.error));
   const xCands = T.finalizationStatus(R1).xCandidates;
   ok(xCands.length > 0, 'has xiriiriye candidates');
   const pickX = T.selectBestXiriiriye(R1, { studentId: xCands[0].studentId });
-  ok(pickX.ok, 'finalizer selects Best Xiriiriye');
+  ok(pickX.ok, 'add+edit teacher selects Best Xiriiriye: ' + (pickX.ok ? 'ok' : pickX.error));
   const fs = T.finalSubmit(R1);
-  ok(fs.ok, 'finalizer final submit → publish: ' + (fs.ok ? 'ok' : fs.error));
+  ok(fs.ok, 'add+edit teacher final submit → publish: ' + (fs.ok ? 'ok' : fs.error));
   const pubNote = S.listNotifications().find(n => n.type === 'taabuur');
   ok(!!pubNote && pubNote.audience === 'teachers', 'teacher-triggered Taabuur publish emits teachers-audience notification');
   ok(!!pubNote && /^taabuurResult\//.test(pubNote.route), 'publish notification routes to the round result: ' + (pubNote && pubNote.route));
@@ -766,9 +764,10 @@ S.loginAdmin('admin', 'admin12345');
   // non-admin cannot mark absent
   const ab = T.markAbsent(R1, 'grade5', '');
   ok(!ab.ok && /administrator/.test(ab.error), 'teacher cannot mark absent');
-  // non-admin cannot resolve tie
-  const tie = T.resolveTie(R1, ['a', 'b', 'c', 'd'], 'x');
-  ok(!tie.ok && /administrator/.test(tie.error), 'teacher cannot resolve tie');
+  // non-edit teacher cannot resolve tie
+  S.setSession({ role: 'teacher', id: 'TCH004', name: 'Mohamed Jama', at: Date.now() });
+  const tie = T.resolveTie(R1, ['grade4', 'grade5', 'grade6', 'grade7'], 'x');
+  ok(!tie.ok && /Edit permission/.test(tie.error), 'teacher without Edit cannot resolve tie: ' + tie.error);
 }
 
 /* ============ round workflow status (Master Plan §11.1) ============ */
@@ -928,6 +927,7 @@ console.log('--- delete choice & season delete ---');
   eq(T.listTrash().items.length, 0, 'purge does NOT move to recycle bin');
   eq(linkedN('RNF3A'), 0, 'purge removes linked data');
   ok(rawNow().audit.some(a => a.action === 'round.purge'), 'purge audited');
+  ok((rawNow().gone || []).indexOf('RNF3A') !== -1, 'TG1 purged round id recorded in gone');
 
   /* explicit trash mode → restorable */
   inject('RNF3B');
@@ -971,6 +971,50 @@ console.log('--- delete choice & season delete ---');
   eq(T.listTrash().items.length, 0, 'season purge does not use recycle bin');
   eq(rawNow().seasons.length, sBefore - 1, 'season count decremented');
   ok(rawNow().audit.some(a => a.action === 'season.purge'), 'season purge audited');
+  {
+    const g = rawNow().gone || [];
+    ok(g.indexOf(seasonId) !== -1, 'TG2 purged season id in gone');
+    ok(g.length > 0, 'TG3 gone list non-empty after purges');
+  }
+
+  /* purgeRound must handle season trash entries (admin UI calls purgeRound for both) */
+  {
+    /* inject a throwaway season + 2 rounds directly (createSeason refuses while another is active) */
+    const sId2 = 'TGSEA01';
+    const d = rawNow();
+    if (!d.seasons.some(s => s.id === sId2)) {
+      d.seasons.push({
+        id: sId2, name: 'TG SEA', roundsPlanned: 2, scoringRule: 'auto',
+        settings: {}, status: 'active', createdBy: 'admin',
+        createdAt: new Date().toISOString(), archivedAt: null
+      });
+      d.rounds.push({
+        id: 'RNDTGA', seasonId: sId2, roundNumber: 1, date: '', status: 'draft',
+        settings: {}, criteria: [], finalizerId: null, publishedAt: null,
+        publishedBy: null, createdAt: new Date().toISOString(), createdBy: 'admin'
+      });
+      d.rounds.push({
+        id: 'RNDTGB', seasonId: sId2, roundNumber: 2, date: '', status: 'draft',
+        settings: {}, criteria: [], finalizerId: null, publishedAt: null,
+        publishedBy: null, createdAt: new Date().toISOString(), createdBy: 'admin'
+      });
+      writeNow(d);
+    }
+    ok(rawNow().seasons.some(s => s.id === sId2), 'TG4 injected season exists');
+    const delS = T.deleteSeason(sId2, 'trash');
+    ok(delS.ok, 'TG4 season to trash: ' + (delS.ok ? 'ok' : delS.error));
+    /* listTrash returns summaries: kind + seasonId (no nested .season) */
+    const trS = T.listTrash().items.filter(e => e.kind === 'season' && e.seasonId === sId2);
+    ok(trS.length === 1, 'TG4b season in trash');
+    const prS = T.purgeRound(trS[0].trashId);
+    ok(prS.ok, 'TG5 purgeRound on season entry: ' + (prS.ok ? 'ok' : prS.error));
+    ok(!rawNow().seasons.some(s => s.id === sId2), 'TG5b season not active after purgeRound');
+    ok((rawNow().gone || []).indexOf(sId2) !== -1, 'TG5c season id in gone after purgeRound');
+    ok((rawNow().gone || []).indexOf('RNDTGA') !== -1, 'TG5c2 round ids also in gone');
+    ok(!rawNow().trash.some(e => e.trashId === trS[0].trashId), 'TG5d trash entry removed');
+    ok(rawNow().audit.some(a => a.action === 'season.purge' && a.entityId === sId2),
+      'TG5e season.purge audited via purgeRound');
+  }
 
   /* restore pristine state for later sections */
   mem[T.DB_KEY] = snap;
@@ -1024,8 +1068,8 @@ S.loginAdmin('admin', 'admin12345');
 /* ============ teacher season dashboard ============ */
 console.log('--- teacher season dashboard ---');
 {
-  T.setTeacherPerms('TCH001', { view: true, add: true, edit: false, finalize: false, classes: ['grade5'], rounds: 'all', ownClass: true });
-  T.setTeacherPerms('TCH006', { view: true, add: false, edit: false, finalize: false, classes: [], rounds: 'all', ownClass: true });
+  T.setTeacherPerms('TCH001', { view: true, add: true, edit: false, accessSeason: false, classes: ['grade5'], rounds: 'all', ownClass: true });
+  T.setTeacherPerms('TCH006', { view: true, add: false, edit: false, accessSeason: false, classes: [], rounds: 'all', ownClass: true });
   const db = JSON.parse(mem[T.DB_KEY]);
   const settings = JSON.parse(JSON.stringify(T.DEFAULT_SETTINGS));
   const criteria = T.DEFAULT_CRITERIA.map((c, i) => ({ id: 'CR' + (i + 1), label: c.label, points: c.points, sortOrder: i + 1 }));
@@ -1176,6 +1220,138 @@ console.log('--- season best repeat tally ---');
   ok(sum.seasonBestXiriiriye && sum.seasonBestXiriiriye.count === 2, 'season best xiriiriye tallied across rounds');
   const html = T.seasonResultHTML(sum);
   ok(/award-repeat"><span>Best Student:<\/span>[^<]*2×/.test(html) && /award-repeat"><span>Best Xiriiriye:<\/span>[^<]*2×/.test(html), 'repeat awards rendered with counts when a student repeats');
+}
+
+/* ============ post-Finalizer: accessSeason, publish rules, tie resolution ============ */
+console.log('--- accessSeason / publish / tie rules ---');
+{
+  const settings = JSON.parse(JSON.stringify(T.DEFAULT_SETTINGS));
+  const mkCriteria = () => [
+    { id: 'CR1', label: 'A', points: 7, sortOrder: 1 },
+    { id: 'CR2', label: 'B', points: 7, sortOrder: 2 },
+    { id: 'CR3', label: 'C', points: 7, sortOrder: 3 }
+  ];
+
+  // --- normalization: legacy finalize key ignored, accessSeason defaults false
+  S.loginAdmin('admin', 'admin12345');
+  T.setTeacherPerms('TCH001', { view: true, add: true, edit: true, finalize: true, classes: [], rounds: 'all', ownClass: true });
+  const np = T._permsFor('TCH001');
+  ok(np.accessSeason === false, 'legacy finalize key does not grant accessSeason');
+  ok(np.finalize === undefined, 'finalize key dropped from stored perms');
+  T.setTeacherPerms('TCH004', { view: true, add: true, edit: false, accessSeason: false, classes: [], rounds: 'all', ownClass: true });
+
+  // --- inject a private season + draft round for gate tests
+  {
+    const d = T._read();
+    if (!d.seasons.some(s => s.id === 'SEAPERM')) {
+      d.seasons.push({
+        id: 'SEAPERM', name: 'Perm Season', roundsPlanned: 3, scoringRule: 'auto',
+        settings: JSON.parse(JSON.stringify(settings)), status: 'active',
+        createdBy: 'admin', createdAt: new Date().toISOString(), archivedAt: null
+      });
+      d.rounds.push({
+        id: 'RNDPERM', seasonId: 'SEAPERM', roundNumber: 1, date: '', status: 'draft',
+        settings: JSON.parse(JSON.stringify(settings)), criteria: mkCriteria(),
+        finalizerId: null, publishedAt: null, publishedBy: null,
+        createdAt: new Date().toISOString(), createdBy: 'admin'
+      });
+      T._write(d);
+    }
+  }
+
+  // 1) teacher without accessSeason: lifecycle denied, destructive stays admin-only
+  S.setSession({ role: 'teacher', id: 'TCH001', name: 'Fatima', at: Date.now() });
+  {
+    const g1 = T.createSeason({ name: 'Nope' });
+    ok(!g1.ok && /Access Season/.test(g1.error), 'createSeason denied without accessSeason: ' + g1.error);
+    const g2 = T.updateSeason('SEAPERM', { name: 'x' });
+    ok(!g2.ok && /Access Season/.test(g2.error), 'updateSeason denied: ' + g2.error);
+    const g3 = T.createRound('SEAPERM', {});
+    ok(!g3.ok && /Access Season/.test(g3.error), 'createRound denied: ' + g3.error);
+    const g4 = T.updateRoundSetup('RNDPERM', { date: '2026-04-01' });
+    ok(!g4.ok && /Access Season/.test(g4.error), 'updateRoundSetup denied: ' + g4.error);
+    const g5 = T.openRound('RNDPERM');
+    ok(!g5.ok && /Access Season/.test(g5.error), 'openRound denied: ' + g5.error);
+    const g6 = T.closeRound('RNDPERM');
+    ok(!g6.ok && /Access Season/.test(g6.error), 'closeRound denied: ' + g6.error);
+    const g7 = T.archiveSeason('SEAPERM', 'x');
+    ok(!g7.ok && /Access Season/.test(g7.error), 'archiveSeason denied: ' + g7.error);
+
+    // publish authority is independent of accessSeason (add+edit suffices)
+    ok(T._requireFinalize({ role: 'teacher', id: 'TCH001' }, null).ok, 'add+edit teacher may publish without accessSeason');
+    ok(!T._requireFinalize({ role: 'teacher', id: 'TCH004' }, null).ok, 'add-only teacher may not publish');
+    ok(!T._requireFinalize({ role: 'teacher', id: 'TCH006' }, null).ok, 'edit-only teacher may not publish');
+    ok(T._requireSeasonManage({ role: 'admin' }).ok, 'admin passes season gate');
+
+    // destructive ops remain administrator-only even for add+edit teachers
+    const d1 = T.deleteRound('RNDPERM', 'trash');
+    ok(!d1.ok && /administrator/.test(d1.error), 'deleteRound stays admin-only: ' + d1.error);
+    const d2 = T.deleteSeason('SEAPERM', 'trash');
+    ok(!d2.ok && /administrator/.test(d2.error), 'deleteSeason stays admin-only: ' + d2.error);
+    const d3 = T.reopenRound('RNDPERM', 'try');
+    ok(!d3.ok && /administrator/.test(d3.error), 'reopenRound stays admin-only: ' + d3.error);
+    const d4 = T.closeSeason('SEAPERM', {});
+    ok(!d4.ok && /administrator/.test(d4.error), 'closeSeason stays admin-only: ' + d4.error);
+    const d5 = T.markAbsent('RNDPERM', 'grade5', '');
+    ok(!d5.ok && /administrator/.test(d5.error), 'markAbsent stays admin-only: ' + d5.error);
+    const d6 = T.setTeacherPerms('TCH004', { view: true });
+    ok(!d6.ok && /administrator/.test(d6.error), 'setTeacherPerms stays admin-only: ' + d6.error);
+
+    // tie denied without Edit (TCH004: add only — edit implies add, so add-only is the non-edit case)
+    S.setSession({ role: 'teacher', id: 'TCH004', name: 'Mohamed Jama', at: Date.now() });
+    const td = T.resolveTie('RNDPERM', ['grade4', 'grade5', 'grade6', 'grade7'], 'why');
+    ok(!td.ok && /Edit permission/.test(td.error), 'tie denied without Edit: ' + td.error);
+  }
+
+  // 2) grant accessSeason → full season lifecycle allowed
+  S.loginAdmin('admin', 'admin12345');
+  T.setTeacherPerms('TCH001', { view: true, add: true, edit: true, accessSeason: true, classes: [], rounds: 'all', ownClass: true });
+  S.setSession({ role: 'teacher', id: 'TCH001', name: 'Fatima', at: Date.now() });
+  const newId = (function () {
+    const before = T.listRounds('SEAPERM').map(r => r.id).join(',');
+    const nr = T.createRound('SEAPERM', {});
+    ok(nr.ok, 'accessSeason teacher creates round: ' + (nr.ok ? 'ok' : nr.error));
+    const after = T.listRounds('SEAPERM');
+    const fresh = after.find(r => before.split(',').indexOf(r.id) === -1);
+    return fresh ? fresh.id : null;
+  })();
+  ok(!!newId, 'new round id discovered');
+  if (newId) {
+    const us = T.updateSeason('SEAPERM', { name: 'Perm Season Renamed' });
+    ok(us.ok, 'accessSeason teacher renames season: ' + (us.ok ? 'ok' : us.error));
+    const setup = T.updateRoundSetup(newId, { date: '2026-04-01', criteria: mkCriteria() });
+    ok(setup.ok, 'accessSeason teacher edits setup: ' + (setup.ok ? 'ok' : setup.error));
+    const op = T.openRound(newId);
+    ok(op.ok, 'accessSeason teacher opens round: ' + (op.ok ? 'ok' : op.error));
+    const cl = T.closeRound(newId);
+    ok(cl.ok, 'accessSeason teacher closes round: ' + (cl.ok ? 'ok' : cl.error));
+
+    // 3) tie resolution: edit teacher OK, validation errors, non-edit denied, admin OK
+    const order = ['grade4', 'grade5', 'grade6', 'grade7'];
+    S.setSession({ role: 'teacher', id: 'TCH001', name: 'Fatima', at: Date.now() });
+    const t1 = T.resolveTie(newId, order, 'edit teacher reason');
+    ok(t1.ok, 'edit teacher resolves tie: ' + (t1.ok ? 'ok' : t1.error));
+    const t2 = T.resolveTie(newId, ['grade4', 'grade5'], 'short');
+    ok(!t2.ok && /four classes/.test(t2.error), 'short order denied: ' + t2.error);
+    const t3 = T.resolveTie(newId, ['grade4', 'grade4', 'grade5', 'grade6'], 'dup');
+    ok(!t3.ok && /exactly once/.test(t3.error), 'duplicate order denied: ' + t3.error);
+    const t4 = T.resolveTie(newId, order, '');
+    ok(!t4.ok && /reason/.test(t4.error), 'missing reason denied: ' + t4.error);
+    S.setSession({ role: 'teacher', id: 'TCH004', name: 'Mohamed Jama', at: Date.now() });
+    const t5 = T.resolveTie(newId, order, 'why');
+    ok(!t5.ok && /Edit permission/.test(t5.error), 'add-only cannot resolve tie: ' + t5.error);
+    S.loginAdmin('admin', 'admin12345');
+    const t6 = T.resolveTie(newId, ['grade7', 'grade6', 'grade5', 'grade4'], 'admin reason');
+    ok(t6.ok, 'admin resolves tie: ' + (t6.ok ? 'ok' : t6.error));
+
+    // 4) archive with accessSeason (all rounds draft again)
+    S.setSession({ role: 'teacher', id: 'TCH001', name: 'Fatima', at: Date.now() });
+    const ar = T.archiveSeason('SEAPERM', 'done');
+    ok(ar.ok, 'accessSeason teacher archives season: ' + (ar.ok ? 'ok' : ar.error));
+  }
+
+  // setFinalizer fully removed
+  ok(typeof T.setFinalizer === 'undefined', 'T.setFinalizer removed');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

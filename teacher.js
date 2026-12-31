@@ -23,6 +23,7 @@
     emSearch: '',
     emCrit: null,
     emTimesEdited: false,
+    tieOrder: null,
     resultRound: '',
     trExam: '',
     trClass: '',
@@ -916,7 +917,7 @@
   function renderTaabuurHome() {
     var perms = Taabuur._permsFor(teacher.id);
     $('taabHomePerms').innerHTML = [
-      ['view', 'View'], ['add', 'Add'], ['edit', 'Edit'], ['finalize', 'Finalize']
+      ['view', 'View'], ['add', 'Add'], ['edit', 'Edit'], ['accessSeason', 'Access Season']
     ].map(function (pair) {
       var on = perms[pair[0]];
       return '<span class="chip-check' + (on ? ' is-active' : '') + '">' +
@@ -1044,20 +1045,50 @@
     var season = Taabuur.activeSeason();
     var db = Taabuur._read();
     var box = $('taabSeasonPageBody');
+    var canManage = !!Taabuur._permsFor(teacher.id).accessSeason;
     if (!season) {
       $('taabSeasonPageHeading').textContent = 'Season';
       $('taabSeasonPageSub').textContent = 'No active season';
-      box.innerHTML = '<div class="empty-state"><strong>No active season</strong><span>Ask the admin to create a season.</span></div>';
+      box.innerHTML = '<div class="empty-state"><strong>No active season</strong>' +
+        (canManage
+          ? '<span>You have Access Season — you can create one.</span>' +
+            '<button class="btn btn-primary" type="button" data-ta-season-new style="margin-top:10px">＋ New Season</button>'
+          : '<span>Ask the administrator to create a season.</span>') +
+        '</div>';
       return;
     }
     $('taabSeasonPageHeading').textContent = season.name;
     $('taabSeasonPageSub').textContent =
-      (season.roundsPlanned || 0) + ' rounds planned · ' + (season.status === 'active' ? 'Active' : season.status);
+      (season.roundsPlanned || 0) + ' rounds planned · ' +
+      (season.status === 'active' ? 'Active' : season.status) +
+      (canManage ? ' · you can manage it (Access Season)' : '');
     var rounds = (db.rounds || []).filter(function (r) { return r.seasonId === season.id; });
-    var html = ['<h4>Planned rounds</h4>', '<table class="data"><thead><tr><th>#</th><th>Date</th><th>Status</th></tr></thead><tbody>'];
-    if (!rounds.length) html.push('<tr><td colspan="3">No rounds yet.</td></tr>');
+    var html = [];
+    if (canManage) {
+      html.push('<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">' +
+        '<button class="btn btn-sm" type="button" data-ta-round-new' +
+        (rounds.length >= (season.roundsPlanned || 0) ? ' disabled' : '') + '>＋ Add Round</button>' +
+        '<button class="btn btn-sm btn-danger" type="button" data-ta-season-archive>Archive season</button>' +
+        '</div>');
+    }
+    html.push('<h4>Planned rounds</h4>');
+    html.push('<table class="data"><thead><tr><th>#</th><th>Date</th><th>Status</th>' +
+      (canManage ? '<th style="text-align:right">Action</th>' : '') + '</tr></thead><tbody>');
+    if (!rounds.length) html.push('<tr><td colspan="' + (canManage ? 4 : 3) + '">No rounds yet.</td></tr>');
     rounds.forEach(function (r) {
-      html.push('<tr><td>' + tesc(r.roundNumber) + '</td><td>' + tesc(r.date || '') + '</td><td>' + roundBadge(r.status) + '</td></tr>');
+      var actionCell = '';
+      if (canManage) {
+        var btns = [];
+        if (r.status === 'draft') {
+          btns.push('<button class="btn btn-sm" type="button" data-ta-round-setup="' + tesc(r.id) + '">Setup</button>');
+          btns.push('<button class="btn btn-sm" type="button" data-ta-round-open="' + tesc(r.id) + '">Open</button>');
+        } else if (['open', 'inProgress', 'ready', 'reopened'].indexOf(r.status) !== -1) {
+          btns.push('<button class="btn btn-sm" type="button" data-ta-round-close="' + tesc(r.id) + '">Close</button>');
+        }
+        actionCell = '<td style="text-align:right;white-space:nowrap">' + btns.join(' ') + '</td>';
+      }
+      html.push('<tr><td>' + tesc(r.roundNumber) + '</td><td>' + tesc(r.date || '') + '</td><td>' +
+        roundBadge(r.status) + '</td>' + actionCell + '</tr>');
     });
     html.push('</tbody></table>');
     /* round settings / shuurudaha */
@@ -1076,6 +1107,105 @@
     });
     if (!rounds.length) html.push('<p class="form-hint">No rounds created yet.</p>');
     box.innerHTML = html.join('');
+  }
+
+  function openSeasonNewModal() {
+    openModal('New Season',
+      '<div class="form-field"><label>Name <span class="req">*</span></label>' +
+      '<input class="input" name="name" required placeholder="e.g. Wajiga 3aad"></div>' +
+      '<div class="form-field"><label>Rounds planned</label>' +
+      '<input class="input" type="number" name="rounds" min="1" max="30" value="6"></div>',
+      function (fd) {
+        var name = String(fd.get('name') || '').trim();
+        if (!name) return;
+        var res = Taabuur.createSeason({ name: name, roundsPlanned: Number(fd.get('rounds')) || 6 });
+        if (!handleRes(res, 'Season created')) return;
+        closeModal();
+        renderTaabSeason();
+      }, 'Create');
+  }
+
+  function openRoundNewModal(seasonId) {
+    openModal('Add Round',
+      '<p class="form-hint">The next round number is assigned automatically. Criteria and settings are copied from the season.</p>' +
+      '<div class="form-field"><label>Date (optional)</label><input class="input" type="date" name="date"></div>',
+      function (fd) {
+        var res = Taabuur.createRound(seasonId, { date: String(fd.get('date') || '') });
+        if (!handleRes(res, 'Round created')) return;
+        closeModal();
+        renderTaabSeason();
+      }, 'Create');
+  }
+
+  function openRoundSetupModal(roundId) {
+    var round = Taabuur.getRound(roundId);
+    if (!round) return;
+    if (['draft', 'open'].indexOf(round.status) === -1) {
+      UI.toast('Round setup is locked (status: ' + round.status + ')', true);
+      return;
+    }
+    var crits = (round.criteria && round.criteria.length ? round.criteria : [
+      { label: 'Diyaargarowga iyo qalabka', points: 7 },
+      { label: 'Qeexidda iyo isku dheelitirnaanta', points: 7 },
+      { label: 'Dhammaystirka iyo waqtiga', points: 7 }
+    ]);
+    var critHtml = crits.map(function (c, i) {
+      return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">' +
+        '<input class="input" name="critLabel' + i + '" value="' + tesc(c.label) + '" style="flex:1" placeholder="Criterion ' + (i + 1) + '">' +
+        '<input class="input" type="number" min="1" name="critPoints' + i + '" value="' + tesc(c.points) + '" style="max-width:80px">' +
+        '<span style="font-size:12px;color:var(--muted)">pts</span></div>';
+    }).join('');
+    openModal('Round ' + round.roundNumber + ' setup',
+      '<div class="form-field"><label>Date</label><input class="input" type="date" name="date" value="' + tesc(round.date || '') + '"></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<div class="form-field" style="flex:1;min-width:120px"><label>Target time (min)</label>' +
+      '<input class="input" type="number" min="1" name="target" value="' + tesc(Math.round((round.settings.targetSeconds || 900) / 60)) + '"></div>' +
+      '<div class="form-field" style="flex:1;min-width:120px"><label>Judge max</label>' +
+      '<input class="input" type="number" min="1" name="judge" value="' + tesc(round.settings.judgeMax) + '"></div>' +
+      '<div class="form-field" style="flex:1;min-width:100px"><label>Overtime (pts/min)</label>' +
+      '<input class="input" type="number" step="0.1" min="0" name="over" value="' + tesc(round.settings.overRate) + '"></div>' +
+      '<div class="form-field" style="flex:1;min-width:100px"><label>Undertime (pts/min)</label>' +
+      '<input class="input" type="number" step="0.1" min="0" name="under" value="' + tesc(round.settings.underRate) + '"></div>' +
+      '</div>' +
+      '<div class="form-field"><label>Criteria (3–4, points are deductions)</label>' + critHtml + '</div>' +
+      '<p class="form-hint">System total and round total are recalculated automatically from the criteria.</p>',
+      function (fd) {
+        var criteria = [];
+        for (var i = 0; i < 6; i++) {
+          var label = String(fd.get('critLabel' + i) || '').trim();
+          if (!label) continue;
+          criteria.push({
+            id: 'CR' + (criteria.length + 1),
+            label: label,
+            points: Number(fd.get('critPoints' + i)) || 0
+          });
+        }
+        var res = Taabuur.updateRoundSetup(roundId, {
+          date: String(fd.get('date') || ''),
+          settings: {
+            targetSeconds: Math.max(1, Number(fd.get('target')) || 15) * 60,
+            overRate: Number(fd.get('over')),
+            underRate: Number(fd.get('under')),
+            judgeMax: Math.max(1, Number(fd.get('judge')) || 5)
+          },
+          criteria: criteria.length ? criteria : undefined
+        });
+        if (!handleRes(res, 'Round setup saved')) return;
+        closeModal();
+        renderTaabSeason();
+      }, 'Save setup');
+  }
+
+  function openSeasonArchiveModal(season) {
+    openModal('Archive season',
+      '<p>Archive <strong>' + tesc(season.name) + '</strong>? Every open round must be closed or published first. Data is preserved and the season disappears from the active view.</p>' +
+      '<div class="form-field"><label>Reason (optional)</label><input class="input" name="reason"></div>',
+      function (fd) {
+        var res = Taabuur.archiveSeason(season.id, String(fd.get('reason') || ''));
+        if (!handleRes(res, 'Season archived')) return;
+        closeModal();
+        renderTaabSeason();
+      }, 'Archive');
   }
 
   /* ---------- taabuur xiriiriye page ---------- */
@@ -1161,10 +1291,9 @@
     }
 
     var emRound = state.emRound ? Taabuur.getRound(state.emRound) : null;
-    var isFinalizer = !!(emRound && emRound.finalizerId === teacher.id);
     var emPerms = Taabuur._permsFor(teacher.id);
-    var authorizedForFinal = !!teacher && emPerms.add && emPerms.finalize;
-    var showFinalTab = authorizedForFinal || isFinalizer;
+    var authorizedForFinal = !!teacher && emPerms.add && emPerms.edit;
+    var showFinalTab = authorizedForFinal;
     $('emFinalTab').hidden = !showFinalTab;
     if (!showFinalTab && state.emTab === 'final') state.emTab = 'students';
 
@@ -1386,18 +1515,36 @@
     var out = [];
     var perms = Taabuur._permsFor(teacher.id);
     if (!perms.add) out.push('Missing permission: Add — ask the administrator to grant it.');
-    if (!perms.finalize) out.push('Missing permission: Finalize — ask the administrator to grant it.');
+    if (!perms.edit) out.push('Missing permission: Edit — ask the administrator to grant it.');
     var round = state.emRound ? Taabuur.getRound(state.emRound) : null;
-    if (!round) {
-      out.push('Missing step: no round is selected.');
-    } else if (!round.finalizerId) {
-      out.push('Missing step: no Finalizer is assigned to this round — ask the administrator to assign you as Finalizer.');
-    } else if (round.finalizerId !== teacher.id) {
-      var ft = School.getTeacher(round.finalizerId);
-      out.push('Missing step: you are not this round’s Finalizer — the assigned Finalizer is ' +
-        (ft ? ft.name : round.finalizerId) + '.');
-    }
+    if (!round) out.push('Missing step: no round is selected.');
     return out;
+  }
+
+  function tieUiHtml(st) {
+    var perms = Taabuur._permsFor(teacher.id);
+    if (!perms.edit) {
+      return '<div class="warn-banner" style="margin-top:10px">Unresolved tie — a teacher with the Edit permission (or the administrator) must order the tied classes before publishing.</div>';
+    }
+    var ranked = st.ranking.ranked;
+    if (!state.tieOrder || state.tieOrder.length !== ranked.length) {
+      state.tieOrder = ranked.map(function (r) { return r.classId; });
+    }
+    return '<div style="margin-top:10px;border:1px solid var(--border);border-radius:10px;padding:12px">' +
+      '<h4>⚖ Unresolved tie</h4>' +
+      '<p class="form-hint">Kala-horreynta ugu sarreeya ayaa marka hore kor — markaad xallisid, sabab waa laga codsanayaa.</p>' +
+      '<div class="tie-order">' + state.tieOrder.map(function (id, i) {
+        var cc = Taabuur._compClass(id);
+        return '<div class="tie-item"><span class="tie-pos">' + (i + 1) + '</span>' +
+          '<span>' + tesc(cc ? cc.name : id) + '</span>' +
+          '<span style="margin-left:auto;display:flex;gap:4px">' +
+          '<button class="btn btn-sm" type="button" data-em-tie-up data-idx="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button class="btn btn-sm" type="button" data-em-tie-down data-idx="' + i + '"' + (i === ranked.length - 1 ? ' disabled' : '') + '>↓</button>' +
+          '</span></div>';
+      }).join('') + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:10px">' +
+      '<button class="btn btn-primary" type="button" data-em-tie-save>Save order</button></div>' +
+      '</div>';
   }
 
   function renderEmFinal() {
@@ -1445,7 +1592,7 @@
           '<td>' + tesc(cc ? cc.name : r.classId) + '</td>' +
           '<td class="num">' + tesc(r.classTotal) + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      (st.tiePending ? '<div class="warn-banner" style="margin-top:10px">Unresolved tie — the admin must order the tied classes before publishing.</div>' : '') +
+      (st.tiePending ? tieUiHtml(st) : (state.tieOrder = null, '')) +
       '</div>';
 
     /* best student */
@@ -1514,6 +1661,39 @@
       if (resultId) {
         state.resultRound = resultId;
         setView('taabuurResult');
+      }
+    });
+  }
+
+  var seasonSection = document.querySelector('[data-view="taabuurSeason"]');
+  if (seasonSection) {
+    seasonSection.addEventListener('click', function (event) {
+      var btn = event.target.closest('button');
+      if (!btn) return;
+      if (btn.hasAttribute('data-ta-season-new')) { openSeasonNewModal(); return; }
+      if (btn.hasAttribute('data-ta-season-archive')) {
+        var season = Taabuur.activeSeason();
+        if (season) openSeasonArchiveModal(season);
+        return;
+      }
+      if (btn.hasAttribute('data-ta-round-new')) {
+        var season2 = Taabuur.activeSeason();
+        if (season2) openRoundNewModal(season2.id);
+        return;
+      }
+      var setupId = btn.getAttribute('data-ta-round-setup');
+      if (setupId) { openRoundSetupModal(setupId); return; }
+      var openId = btn.getAttribute('data-ta-round-open');
+      if (openId) {
+        handleRes(Taabuur.openRound(openId), 'Round opened');
+        renderTaabSeason();
+        return;
+      }
+      var closeId = btn.getAttribute('data-ta-round-close');
+      if (closeId) {
+        handleRes(Taabuur.closeRound(closeId), 'Round closed');
+        renderTaabSeason();
+        return;
       }
     });
   }
@@ -1684,6 +1864,26 @@
             handleRes(Taabuur.selectBestXiriiriye(state.emRound, { noAward: true, reason: reason }), 'No-award recorded');
             renderEnterMarks();
           }, 'Record');
+        return;
+      }
+
+      if (btn.hasAttribute('data-em-tie-up') || btn.hasAttribute('data-em-tie-down')) {
+        var ti = Number(btn.getAttribute('data-idx'));
+        var tj = btn.hasAttribute('data-em-tie-up') ? ti - 1 : ti + 1;
+        var tarr = state.tieOrder;
+        if (!tarr || tj < 0 || tj >= tarr.length) return;
+        var ttmp = tarr[ti]; tarr[ti] = tarr[tj]; tarr[tj] = ttmp;
+        renderEmFinal();
+        return;
+      }
+
+      if (btn.hasAttribute('data-em-tie-save')) {
+        if (!state.tieOrder) return;
+        saveWithReason(function (reason) {
+          return Taabuur.resolveTie(state.emRound, state.tieOrder, reason);
+        }, 'Tie order saved', function () {
+          state.tieOrder = null;
+        });
         return;
       }
 

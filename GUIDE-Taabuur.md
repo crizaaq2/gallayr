@@ -33,7 +33,8 @@ Fur **Admin → Taabuur**.
 - **New Season** — magac + tirada Round-yo (default 6) + dejimaha dhibcoodka (round total,
   judge max, target, rates, time cap).
 - **Round card** → **Round Setup**: taariikh, 3–4 shuruudood (wadartoodu waa inay tahay
-  `21 + 4 = 25`), **Finalizer** (macallin leh Add + Finalize), **Open Round**.
+  `21 + 4 = 25`), **Open Round** (xakamaynta seasons/round-yada waxay leeyihiin
+  **Access Season**).
 - Ka hor Open waa laga beddeli karaa dejinta; Open kaddib waa la xiraa (Admin sabab iyo
   audit leh ayuu beddeli karaa).
 - **CSV** — xogta mawsimka soo dejiso.
@@ -44,8 +45,13 @@ Mid kasta macallin:
 - **Add** — gelinta Student Marks & Class Marks fasallada/round-yada loo xilsaaray.
 - **Edit** — (wuxuu u baahan yahay Add) saxidda ka dib Submit ka hor Publish; **sabab
   waa lagama maarmaan** ah, waxaana lagu qoraa Audit Log.
-- **Finalize** — doorashada guuleystayaasha iyo Final Submit (wuxuu u baahan yahay inuu
-  yahay Finalizer-ka Round-kaas).
+- **Final Submit** — doorashada guuleystayaasha (Best Student / Xiriiriye) iyo Final
+  Submit waxay u furan yihiin macallin leh **Add + Edit** (ama Admin) — `finalize`
+  ogolaanshii waa la qaaday.
+- **Access Season** — maamulka lifecycle-ka: sameynta/saxidda Season, Round-yada,
+  shuurudaha (criteria), Open/Close Round, Archive — wuxuu bixiyaa Admin-ka.
+- **Xallinta Tie-ka** — macallin leh **Edit** (ama Admin) ayaa sarreysa fasallada
+  isku dhibco (sabab waa lagama maarmaan).
 - **Classes / Rounds** — xaddida fasallada iyo Round-yada; **ownClass** = fasalkeeda
   kaliya (haddii laga reebo, xitaa haddii liiska lagu daray wuu reebayaa).
 
@@ -86,7 +92,7 @@ Fur **Teacher → Taabuur** (aragga) iyo **Enter Marks** (gelinta).
    - **Save draft** ka dib **Submit Class Marks** (waa inuu Student Marks horay u submit
      noqday).
 4. **Rounds** — xaaladda fasalkaaga iyo tan Round-ka.
-5. **Finalization** (macallinka Finalizer-ka oo keliya)
+5. **Finalization** (macallin leh **Add + Edit**, ama Admin)
    - Liiska **musharraxiinta** (ardayda Fiican = 3) iyo **Xiriiriyeyaasha** ka qaybgalay.
    - **No award** haddii aan qof la dooran — **sabab** waa lagama maarmaan.
    - **Final Submit (publish)** — marka dhammaan shuruudaha la buuxiyay.
