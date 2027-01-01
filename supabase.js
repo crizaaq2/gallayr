@@ -11,6 +11,7 @@
   var SYNC_KEY = 'gallayr_site_sync_v1';
   var BASE_KEY = 'gallayr_sync_base_v1';
   var PUBLIC_THEME_KEY = 'gallayr_public_theme_v1';
+  var PROFILE_KEY = 'gallayr_profile_sync_v1';
 
   window.SITE_BASE = '/';
   try {
@@ -779,6 +780,37 @@
     }
   }
 
+  function loadKnownProfileAt() {
+    try {
+      var raw = localStorage.getItem(PROFILE_KEY);
+      var n = raw ? Number(JSON.parse(raw)) : 0;
+      return isFinite(n) ? n : 0;
+    } catch (e) { return 0; }
+  }
+
+  function saveKnownProfileAt(v) {
+    var n = docAt({ updatedAt: v });
+    if (!n) return;
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(n)); } catch (e) { /* ignore */ }
+  }
+
+  function emitProfileChanged() {
+    try {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' &&
+          typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('gallayr-profile'));
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function refreshStateFromCloud() {
+    if (booting || inflight || dirtySchool || dirtyTaabuur) return;
+    pull().then(function (state) {
+      if (!state || !isObj(state.school) || dirtySchool || dirtyTaabuur) return;
+      adoptServerState(state);
+    }).catch(function () { /* offline or transient */ });
+  }
+
   function adoptServerState(state) {
     if (!state || !isObj(state.school)) return;
     cache.school = state.school;
@@ -788,7 +820,9 @@
       save(TAABUUR_KEY, state.taabuur);
     }
     saveBase(state);
+    saveKnownProfileAt(state.profileUpdatedAt);
     applyThemeToPage(state.school.theme);
+    emitProfileChanged();
   }
 
   /* ---------------- push / pull sync ---------------- */
@@ -987,14 +1021,20 @@
       if (local(CLOUD_CREDS_KEY)) ensureCloudSession().catch(function () {});
       return;
     }
-    var editing = document.querySelector('[data-view="theme"].is-active');
-    if (editing) return;
     themePollBusy = true;
     rpc('app_theme', { p_token: sess.token }).then(function (res) {
       if (!res || res.ok !== true) {
         if (res && res.error === 'unauthorized') handleAuthLost();
         return;
       }
+      /* Profile picture / name changes (admin or teacher) are detected by a
+         server-side version stamp and pulled + repainted automatically. */
+      var serverProfileAt = docAt({ updatedAt: res.profileUpdatedAt });
+      if (serverProfileAt > loadKnownProfileAt() && !dirtySchool && !dirtyTaabuur && !inflight) {
+        refreshStateFromCloud();
+      }
+      var editing = document.querySelector('[data-view="theme"].is-active');
+      if (editing) return;
       var cloudTheme = res.theme;
       if (!cloudTheme) return;
       var cloudAt = docAt({ updatedAt: res.themeUpdatedAt });
@@ -1087,6 +1127,7 @@
           cache.taabuur = localTaabuur;
         }
 
+        saveKnownProfileAt(state.profileUpdatedAt);
         if (!dirtySchool && !dirtyTaabuur) {
           saveBase({ school: cloudSchool, taabuur: cloudTaabuur });
         }
@@ -1109,6 +1150,7 @@
       if (window.School && window.School.applyTheme) {
         try { window.School.applyTheme((cache.school && cache.school.theme) || undefined); } catch (e) { /* ignore */ }
       }
+      emitProfileChanged();
     });
   }
 
@@ -1191,12 +1233,14 @@
           cache.taabuur = finalTaabuur;
           save(TAABUUR_KEY, finalTaabuur);
         }
+        saveKnownProfileAt(state.profileUpdatedAt);
         if (!dirtySchool && !dirtyTaabuur) {
           saveBase({ school: cloudSchool, taabuur: cloudTaabuur });
         }
         syncDirty();
         persistSyncState();
         applyThemeToPage(finalSchool.theme);
+        emitProfileChanged();
         if (dirtySchool || dirtyTaabuur) {
           window.setTimeout(function () { wakeSync(); }, 0);
         }
