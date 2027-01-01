@@ -8,6 +8,8 @@
   var TAABUUR_KEY = 'gallayr_taabuur_db_v1';
   var CLOUD_SESSION_KEY = 'gallayr_cloud_session_v1';
   var CLOUD_CREDS_KEY = 'gallayr_cloud_creds_v1';
+  var SYNC_KEY = 'gallayr_site_sync_v1';
+  var BASE_KEY = 'gallayr_sync_base_v1';
 
   window.SITE_BASE = '/';
   try {
@@ -23,7 +25,6 @@
   var dirtySchool = false;
   var dirtyTaabuur = false;
   var writeGen = 0;
-  var SYNC_KEY = 'gallayr_site_sync_v1';
 
   /* Offline resilience (APK): bounded network calls, backoff retries, and
      automatic flush when the connection comes back. The cloud protocol,
@@ -108,29 +109,6 @@
         writeGen: writeGen
       }));
     } catch (e) { /* ignore */ }
-  }
-
-  function schoolWithLocalPassword(cloudSchool, localSchool) {
-    if (!cloudSchool || !localSchool || !localSchool.admin || !localSchool.admin.password) return cloudSchool;
-    var la = localSchool.admin;
-    var lAt = la.passwordAt || 0;
-    var ca = cloudSchool.admin;
-    var cAt = (ca && ca.passwordAt) || 0;
-    if (lAt <= cAt) return cloudSchool;
-    var out = {};
-    var k;
-    for (k in cloudSchool) {
-      if (Object.prototype.hasOwnProperty.call(cloudSchool, k)) out[k] = cloudSchool[k];
-    }
-    out.admin = {};
-    if (ca) {
-      for (k in ca) {
-        if (Object.prototype.hasOwnProperty.call(ca, k)) out.admin[k] = ca[k];
-      }
-    }
-    out.admin.password = la.password;
-    out.admin.passwordAt = lAt;
-    return out;
   }
 
   function headers(extra) {
@@ -305,6 +283,25 @@
     });
   }
 
+  /* ---------------- document helpers & conflict-free merge ---------------- */
+
+  function isObj(v) {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function clone(v) {
+    if (v === undefined) return undefined;
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  function same(a, b) {
+    if (a === b) return true;
+    if (a === undefined || b === undefined) return false;
+    if (a === null || b === null) return false;
+    if (typeof a !== 'object' || typeof b !== 'object') return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
   function docAt(obj) {
     if (!obj || typeof obj !== 'object') return 0;
     var t = obj.updatedAt;
@@ -316,8 +313,372 @@
     return 0;
   }
 
-  function freshness(school, taabuur) {
-    return Math.max(docAt(school), docAt(taabuur));
+  function recAt(rec) {
+    if (!isObj(rec)) return 0;
+    var t = docAt({ updatedAt: rec.updatedAt });
+    if (!t) t = docAt({ updatedAt: rec.submittedAt });
+    return t;
+  }
+
+  function themeAt(doc) {
+    if (!isObj(doc)) return 0;
+    var t = docAt({ updatedAt: doc.themeUpdatedAt });
+    return t || docAt(doc);
+  }
+
+  function attKeyOf(rec) {
+    if (!isObj(rec)) return '';
+    if (rec.key) return String(rec.key);
+    return String(rec.studentId == null ? '' : rec.studentId) + '|' +
+      String(rec.date == null ? '' : rec.date);
+  }
+
+  function tombKey(g) {
+    if (!isObj(g)) return '';
+    if (g.key) return String(g.key);
+    if (g.studentId != null || g.date != null) {
+      return String(g.studentId == null ? '' : g.studentId) + '|' +
+        String(g.date == null ? '' : g.date);
+    }
+    return g.id != null ? String(g.id) : '';
+  }
+
+  function entityKey(o) {
+    if (!isObj(o)) return null;
+    if (o.id != null && o.id !== '') return 'id:' + o.id;
+    if (isObj(o.season) && o.season.id != null) return 'season:' + o.season.id;
+    if (isObj(o.round) && o.round.id != null) return 'round:' + o.round.id;
+    if (o.roundId != null && o.criterionId != null && o.classId != null) {
+      return 'rcc:' + o.roundId + '|' + o.classId + '|' + o.criterionId;
+    }
+    if (o.roundId != null && o.criterionId != null) return 'rcr:' + o.roundId + '|' + o.criterionId;
+    if (o.roundId != null && o.studentId != null) return 'rs:' + o.roundId + '|' + o.studentId;
+    if (o.roundId != null && o.classId != null) return 'rcl:' + o.roundId + '|' + o.classId;
+    if (o.studentId != null && o.date != null) return 'sd:' + o.studentId + '|' + o.date;
+    if (o.studentId != null) return 's:' + o.studentId;
+    if (o.date != null && o.className != null) return 'dc:' + o.date + '|' + o.className;
+    if (o.key != null) return 'k:' + o.key;
+    return null;
+  }
+
+  function keyedish(arr) {
+    if (!Array.isArray(arr)) return false;
+    for (var i = 0; i < arr.length; i++) {
+      if (!isObj(arr[i]) || !entityKey(arr[i])) return false;
+    }
+    return true;
+  }
+
+  function entityTime(e) {
+    if (!isObj(e)) return 0;
+    var fields = ['updatedAt', 'at', 'submittedAt', 'createdAt', 'selectedAt', 'designatedAt'];
+    for (var i = 0; i < fields.length; i++) {
+      var t = docAt({ updatedAt: e[fields[i]] });
+      if (t) return t;
+    }
+    return 0;
+  }
+
+  function pickEntity(b, l, c, ctx) {
+    var lCh = !same(l, b);
+    var cCh = !same(c, b);
+    if (!lCh && !cCh) return l !== undefined ? l : c;
+    if (lCh && !cCh) return l;
+    if (!lCh && cCh) return c;
+    if (same(l, c)) return l;
+    if (l === undefined && c === undefined) return undefined;
+    if (l === undefined) {
+      var ct = entityTime(c);
+      if (ct && ct > ctx.localTs) return c;
+      if (!ct && ctx.cloudTs > ctx.localTs) return c;
+      return undefined;
+    }
+    if (c === undefined) {
+      var lt = entityTime(l);
+      if (lt && lt > ctx.cloudTs) return l;
+      if (!lt && ctx.localTs > ctx.cloudTs) return l;
+      return undefined;
+    }
+    var lT = entityTime(l);
+    var cT = entityTime(c);
+    if (lT || cT) {
+      if (lT === cT) return ctx.localTs > ctx.cloudTs ? l : c;
+      return lT > cT ? l : c;
+    }
+    if (ctx.localTs === ctx.cloudTs) return c;
+    return ctx.localTs > ctx.cloudTs ? l : c;
+  }
+
+  function mergeEntityArrays(baseArr, localArr, cloudArr, ctx) {
+    var bm = Object.create(null);
+    var lm = Object.create(null);
+    var cm = Object.create(null);
+    var order = Object.create(null);
+    function fill(arr, map) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (e) {
+        var k = entityKey(e);
+        if (k) map[k] = e;
+      });
+    }
+    fill(baseArr, bm);
+    fill(localArr, lm);
+    fill(cloudArr, cm);
+    (cloudArr || []).forEach(function (e) { var k = entityKey(e); if (k) order[k] = true; });
+    (localArr || []).forEach(function (e) { var k = entityKey(e); if (k) order[k] = true; });
+    Object.keys(bm).forEach(function (k) { order[k] = true; });
+    var out = [];
+    Object.keys(order).forEach(function (k) {
+      var chosen = pickEntity(bm[k], lm[k], cm[k], ctx);
+      if (chosen !== undefined) out.push(clone(chosen));
+    });
+    return out;
+  }
+
+  /* Three-way merge: base = last synced snapshot (or null for union mode).
+     Unchanged side adopts the other; concurrent edits merge recursively;
+     keyed entity arrays merge per record; primitive arrays union. */
+  function mergeValue(base, local, cloud, ctx) {
+    if (same(local, base)) return clone(cloud);
+    if (same(cloud, base)) return clone(local);
+    if (same(local, cloud)) return clone(local);
+    if (isObj(local) && isObj(cloud)) {
+      var b = isObj(base) ? base : {};
+      var out = {};
+      var keys = Object.create(null);
+      Object.keys(b).forEach(function (k) { keys[k] = true; });
+      Object.keys(local).forEach(function (k) { keys[k] = true; });
+      Object.keys(cloud).forEach(function (k) { keys[k] = true; });
+      Object.keys(keys).forEach(function (k) {
+        var v = mergeValue(b[k], local[k], cloud[k], ctx);
+        if (v !== undefined) out[k] = v;
+      });
+      return out;
+    }
+    if (Array.isArray(local) && Array.isArray(cloud)) {
+      var baseKeyed = base === null || base === undefined || (Array.isArray(base) && keyedish(base));
+      if (baseKeyed && keyedish(local) && keyedish(cloud)) {
+        var baseArr = Array.isArray(base) ? base : null;
+        return mergeEntityArrays(baseArr, local, cloud, ctx);
+      }
+      var allObjects = local.every(isObj) && cloud.every(isObj);
+      if (!allObjects) {
+        var seen = Object.create(null);
+        var res = [];
+        var combine = function (arr) {
+          arr.forEach(function (v) {
+            var s = JSON.stringify(v);
+            if (!seen[s]) { seen[s] = true; res.push(clone(v)); }
+          });
+        };
+        combine(cloud);
+        combine(local);
+        return res;
+      }
+      return clone(ctx.localTs > ctx.cloudTs ? local : cloud);
+    }
+    if (ctx.localTs > ctx.cloudTs) return clone(local);
+    if (ctx.cloudTs > ctx.localTs) return clone(cloud);
+    return clone(cloud);
+  }
+
+  function mergeTheme(base, local, cloud, localTs, cloudTs) {
+    var lTheme = isObj(local) ? local.theme : null;
+    var cTheme = isObj(cloud) ? cloud.theme : null;
+    var bTheme = isObj(base) ? base.theme : null;
+    var cAt = themeAt(cloud);
+    var lAt = themeAt(local);
+    if (cTheme == null) return { theme: lTheme || null, themeUpdatedAt: lAt || 0 };
+    if (lTheme == null) return { theme: cTheme, themeUpdatedAt: cAt || 0 };
+    if (same(lTheme, cTheme)) return { theme: cTheme, themeUpdatedAt: cAt || lAt || 0 };
+    var localChanged = bTheme == null ? true : !same(lTheme, bTheme);
+    var cloudChanged = bTheme == null ? true : !same(cTheme, bTheme);
+    if (!localChanged) return { theme: cTheme, themeUpdatedAt: cAt || 0 };
+    if (!cloudChanged) return { theme: lTheme, themeUpdatedAt: lAt || localTs || 0 };
+    /* both changed: newest timestamp wins, website/cloud wins ties */
+    if ((lAt || localTs || 0) > (cAt || cloudTs || 0)) {
+      return { theme: lTheme, themeUpdatedAt: lAt || localTs || 0 };
+    }
+    return { theme: cTheme, themeUpdatedAt: cAt || 0 };
+  }
+
+  function collectAttTombstones(docs) {
+    var map = Object.create(null);
+    docs.forEach(function (doc) {
+      if (!isObj(doc) || !Array.isArray(doc.attGone)) return;
+      doc.attGone.forEach(function (g) {
+        if (!isObj(g)) return;
+        var k = tombKey(g);
+        if (!k) return;
+        var at = docAt({ updatedAt: g.at });
+        if (!at) at = docAt({ updatedAt: g.updatedAt });
+        if (!map[k] || at > map[k].at) {
+          map[k] = {
+            key: k,
+            id: g.id,
+            studentId: g.studentId,
+            date: g.date,
+            at: at
+          };
+        }
+      });
+    });
+    return map;
+  }
+
+  /* Attendance: per student+date, the record with the latest timestamp wins.
+     Deletions are timestamped tombstones, so a newer edit can still win. */
+  function mergeAttendance(baseDoc, localDoc, cloudDoc, ctx) {
+    var baseArr = isObj(baseDoc) && Array.isArray(baseDoc.attendance) ? baseDoc.attendance : null;
+    var localArr = isObj(localDoc) && Array.isArray(localDoc.attendance) ? localDoc.attendance : [];
+    var cloudArr = isObj(cloudDoc) && Array.isArray(cloudDoc.attendance) ? cloudDoc.attendance : [];
+    var tombs = collectAttTombstones([baseDoc, localDoc, cloudDoc]);
+    var bm = Object.create(null);
+    var lm = Object.create(null);
+    var cm = Object.create(null);
+    var order = Object.create(null);
+
+    function fill(arr, map) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(function (r) {
+        if (!isObj(r)) return;
+        var k = attKeyOf(r);
+        if (!k || k === '|') return;
+        var rec = clone(r);
+        var t = recAt(rec);
+        if (t && rec.updatedAt == null) rec.updatedAt = t;
+        map[k] = { rec: rec, ts: t || 0 };
+        order[k] = true;
+      });
+    }
+    fill(baseArr, bm);
+    fill(localArr, lm);
+    fill(cloudArr, cm);
+
+    function pickAtt(k) {
+      var bEnt = bm[k];
+      var lEnt = lm[k];
+      var cEnt = cm[k];
+      var b = bEnt && bEnt.rec;
+      var l = lEnt && lEnt.rec;
+      var c = cEnt && cEnt.rec;
+      var lCh = !same(l, b);
+      var cCh = !same(c, b);
+      if (!lCh && !cCh) return l !== undefined ? l : c;
+      if (lCh && !cCh) return l;
+      if (!lCh && cCh) return c;
+      if (same(l, c)) return l;
+      if (l === undefined && c === undefined) return undefined;
+      if (l === undefined) {
+        var ct = (cEnt && cEnt.ts) || ctx.cloudTs;
+        return ct > ctx.localTs ? c : undefined;
+      }
+      if (c === undefined) {
+        var lt = (lEnt && lEnt.ts) || ctx.localTs;
+        return lt > ctx.cloudTs ? l : undefined;
+      }
+      var lT = (lEnt && lEnt.ts) || ctx.localTs;
+      var cT = (cEnt && cEnt.ts) || ctx.cloudTs;
+      if (lT !== cT) return lT > cT ? l : c;
+      return ctx.localTs > ctx.cloudTs ? l : c;
+    }
+
+    var outAtt = [];
+    Object.keys(order).forEach(function (k) {
+      var picked = pickAtt(k);
+      if (!picked) {
+        if (!tombs[k]) {
+          var src = bm[k] || lm[k] || cm[k];
+          var at = 0;
+          if (lm[k] === undefined && cm[k]) at = ctx.localTs;
+          else if (cm[k] === undefined && lm[k]) at = ctx.cloudTs;
+          else if (bm[k] && !lm[k] && !cm[k]) at = Math.max(ctx.localTs, ctx.cloudTs);
+          if (at && src) {
+            tombs[k] = {
+              key: k,
+              id: src.rec.id,
+              studentId: src.rec.studentId,
+              date: src.rec.date,
+              at: at
+            };
+          }
+        }
+        return;
+      }
+      var rec = clone(picked);
+      var ts = recAt(rec) || 0;
+      if (!rec.updatedAt && ts) rec.updatedAt = ts;
+      var tomb = tombs[k];
+      if (tomb) {
+        if (tomb.at && tomb.at >= ts) return;
+        delete tombs[k];
+      }
+      outAtt.push(rec);
+    });
+
+    var goneList = Object.keys(tombs).map(function (k) { return tombs[k]; });
+    goneList.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+    return { attendance: outAtt, attGone: goneList };
+  }
+
+  function mergeSchool(base, local, cloud) {
+    if (!local && !cloud) return clone(base);
+    if (!local) return clone(cloud);
+    if (!cloud) return clone(local);
+    var ctx = {
+      localTs: docAt(local),
+      cloudTs: docAt(cloud),
+      baseTs: docAt(base)
+    };
+    function strip(d) {
+      if (!isObj(d)) return d;
+      var c = clone(d);
+      delete c.theme;
+      delete c.themeUpdatedAt;
+      delete c.attendance;
+      delete c.attGone;
+      return c;
+    }
+    var generic = mergeValue(strip(base), strip(local), strip(cloud), ctx);
+    var out = isObj(generic) ? generic : clone(cloud);
+    var th = mergeTheme(base, local, cloud, ctx.localTs, ctx.cloudTs);
+    out.theme = th.theme;
+    out.themeUpdatedAt = th.themeUpdatedAt;
+    var att = mergeAttendance(base, local, cloud, ctx);
+    out.attendance = att.attendance;
+    out.attGone = att.attGone;
+    /* admin password keeps its own passwordAt guard */
+    if (isObj(out.admin) && isObj(local.admin) && isObj(cloud.admin) &&
+        local.admin.password != null && cloud.admin.password != null &&
+        local.admin.password !== cloud.admin.password) {
+      var lp = local.admin.passwordAt || 0;
+      var cp = cloud.admin.passwordAt || 0;
+      if (lp > cp) {
+        out.admin.password = local.admin.password;
+        if (local.admin.passwordAt) out.admin.passwordAt = local.admin.passwordAt;
+      } else if (cp > lp) {
+        out.admin.password = cloud.admin.password;
+        if (cloud.admin.passwordAt) out.admin.passwordAt = cloud.admin.passwordAt;
+      }
+    }
+    out.updatedAt = Math.max(ctx.localTs, ctx.cloudTs, ctx.baseTs || 0);
+    if (Array.isArray(out.gone)) applyGone(out);
+    return out;
+  }
+
+  function mergeTaabuur(base, local, cloud) {
+    if (!local && !cloud) return clone(base);
+    if (!local) return clone(cloud);
+    if (!cloud) return clone(local);
+    var ctx = {
+      localTs: docAt(local),
+      cloudTs: docAt(cloud),
+      baseTs: docAt(base)
+    };
+    var out = mergeValue(base, local, cloud, ctx);
+    if (!isObj(out)) out = clone(cloud);
+    out.updatedAt = Math.max(ctx.localTs, ctx.cloudTs, ctx.baseTs || 0);
+    return applyGone(out);
   }
 
   /* --- tombstones: permanent deletes must not resurrect on push --- */
@@ -329,19 +690,6 @@
       });
     }
     return s;
-  }
-
-  function mergeGoneLists(a, b) {
-    var s = Object.create(null);
-    function add(list) {
-      if (!Array.isArray(list)) return;
-      list.forEach(function (id) {
-        if (id != null && id !== '') s[String(id)] = true;
-      });
-    }
-    add(a);
-    add(b);
-    return Object.keys(s);
   }
 
   function entityGone(e, gone) {
@@ -377,150 +725,182 @@
     return doc;
   }
 
-  function sanitizeForPush(localDoc, cloudDoc) {
-    var out = localDoc && typeof localDoc === 'object' ? JSON.parse(JSON.stringify(localDoc)) : (localDoc || {});
-    var gone = Object.create(null);
-    var k;
-    var cloudGone = collectGoneIds(cloudDoc);
-    for (k in cloudGone) if (Object.prototype.hasOwnProperty.call(cloudGone, k)) gone[k] = true;
-    var localGone = collectGoneIds(out);
-    for (k in localGone) if (Object.prototype.hasOwnProperty.call(localGone, k)) gone[k] = true;
-    if (Object.keys(gone).length) {
-      if (!Array.isArray(out.gone)) out.gone = [];
-      out.gone = mergeGoneLists(out.gone, cloudDoc && cloudDoc.gone);
-      Object.keys(out).forEach(function (key) {
-        if (key === 'gone' || key === 'audit' || key === 'trash' ||
-            key === 'counters' || key === 'teacherPerms') return;
-        var v = out[key];
-        if (Array.isArray(v)) {
-          out[key] = v.filter(function (e) { return !entityGone(e, gone); });
-        }
-      });
-      if (Array.isArray(out.trash)) {
-        out.trash = out.trash.filter(function (entry) {
-          if (entry && entry.season && entry.season.id != null && gone[String(entry.season.id)]) return false;
-          if (entry && entry.round && entry.round.id != null && gone[String(entry.round.id)]) return false;
-          return true;
-        });
-      }
-    }
-    return out;
+  /* ---------------- base snapshot (last synced cloud state) ---------------- */
+
+  function loadBase() {
+    try {
+      var raw = localStorage.getItem(BASE_KEY);
+      if (!raw) return null;
+      var b = JSON.parse(raw);
+      if (b && b.v === 1 && isObj(b.school)) return b;
+    } catch (e) { /* ignore */ }
+    return null;
   }
 
-  /* Per-document: never push a stale/empty local doc over a newer/richer cloud doc.
-     Extra: even when local.updatedAt is newer, refuse to replace cloud seasons that
-     local has not tombstoned (blocks empty-array wipe after a school-only edit). */
-  function cloudWinsDoc(localDoc, cloudDoc) {
-    if (!cloudDoc) return false;
-    if (!localDoc) return true;
-    var l = docAt(localDoc);
-    var c = docAt(cloudDoc);
-    if (c > l) return true;
-    var ls = (localDoc.seasons && localDoc.seasons.length) || 0;
-    var cs = (cloudDoc.seasons && cloudDoc.seasons.length) || 0;
-    if (ls === 0 && cs > 0) {
-      var gone = collectGoneIds(localDoc);
-      var cloudHasLive = false;
-      var seasons = cloudDoc.seasons || [];
-      for (var i = 0; i < seasons.length; i++) {
-        var s = seasons[i];
-        if (s && s.id != null && !gone[String(s.id)]) {
-          cloudHasLive = true;
-          break;
-        }
-      }
-      if (cloudHasLive) return true;
-    }
-    if (c < l) return false;
-    /* equal timestamps: cloud wins if it holds seasons local lacks */
-    return cs > ls;
+  function saveBase(state) {
+    if (!state || !isObj(state.school)) return;
+    try {
+      localStorage.setItem(BASE_KEY, JSON.stringify({
+        v: 1,
+        school: clone(state.school),
+        taabuur: state.taabuur == null ? null : clone(state.taabuur),
+        at: Date.now()
+      }));
+    } catch (e) { /* ignore quota */ }
   }
 
-  function adoptCloudSchool(cloudSchool, localSchool) {
-    var next = schoolWithLocalPassword(cloudSchool, localSchool);
-    if (next) {
-      next = applyGone(next);
-      cache.school = next;
-      save(SCHOOL_KEY, next);
+  function applyThemeToPage(theme) {
+    if (theme && window.School && window.School.applyTheme) {
+      try { window.School.applyTheme(theme); } catch (e) { /* ignore */ }
     }
   }
 
-  function adoptCloudTaabuur(cloudTaabuur) {
-    if (cloudTaabuur == null) return;
-    var next = applyGone(cloudTaabuur);
-    cache.taabuur = next;
-    save(TAABUUR_KEY, next);
+  function adoptServerState(state) {
+    if (!state || !isObj(state.school)) return;
+    cache.school = state.school;
+    save(SCHOOL_KEY, state.school);
+    if (state.taabuur != null) {
+      cache.taabuur = state.taabuur;
+      save(TAABUUR_KEY, state.taabuur);
+    }
+    saveBase(state);
+    applyThemeToPage(state.school.theme);
   }
+
+  /* ---------------- push / pull sync ---------------- */
 
   function flush() {
     if (booting || AUTOMATED || inflight || !(dirtySchool || dirtyTaabuur)) return;
     inflight = true;
     var genAtStart = writeGen;
-    var ok = false;
+    var doneOk = false;
     var permanentFailure = false;
-    var localSchool = cache.school || local(SCHOOL_KEY);
-    var localTaabuur = cache.taabuur || local(TAABUUR_KEY);
-    pull().then(function (state) {
-      var cloudSchool = state && state.school;
-      var cloudTaabuur = state ? state.taabuur : null;
-      var sendSchool = null;
-      var sendTaabuur = null;
-      var clearSchool = false;
-      var clearTaabuur = false;
+    var attempt = 0;
 
-      if (dirtySchool) {
-        if (cloudWinsDoc(localSchool, cloudSchool)) {
-          adoptCloudSchool(cloudSchool, localSchool);
-          clearSchool = true;
-        } else {
-          sendSchool = sanitizeForPush(localSchool, cloudSchool);
-          clearSchool = true;
-        }
+    function clearIfCurrent() {
+      if (writeGen === genAtStart) {
+        dirtySchool = false;
+        dirtyTaabuur = false;
+        syncDirty();
+        persistSyncState();
       }
+    }
 
-      if (dirtyTaabuur) {
-        if (cloudWinsDoc(localTaabuur, cloudTaabuur)) {
-          adoptCloudTaabuur(cloudTaabuur);
-          clearTaabuur = true;
-        } else {
-          sendTaabuur = sanitizeForPush(localTaabuur, cloudTaabuur);
-          clearTaabuur = true;
-        }
-      }
+    function step() {
+      attempt++;
+      var localSchool = cache.school || local(SCHOOL_KEY);
+      var localTaabuur = cache.taabuur || local(TAABUUR_KEY);
+      var oldBase = loadBase();
+      return pull().then(function (state) {
+        var cloudSchool = state && isObj(state.school) ? state.school : null;
+        var cloudTaabuur = state && state.taabuur != null ? state.taabuur : null;
+        var baseSchool = oldBase ? oldBase.school : null;
+        var baseTaabuur = oldBase ? oldBase.taabuur : null;
 
-      if (sendSchool === null && sendTaabuur === null) {
-        if (writeGen === genAtStart) {
-          if (clearSchool) dirtySchool = false;
-          if (clearTaabuur) dirtyTaabuur = false;
-          syncDirty();
-          persistSyncState();
-        }
-        ok = true;
-        return;
-      }
+        var schoolPending = !!localSchool &&
+          (dirtySchool || !cloudSchool || docAt(localSchool) > docAt(cloudSchool));
+        var taabuurPending = !!localTaabuur &&
+          (dirtyTaabuur || !cloudTaabuur || docAt(localTaabuur) > docAt(cloudTaabuur));
 
-      return ensureCloudSession().then(function (s) {
-        var args = { p_token: s.token };
-        if (sendSchool !== null) args.p_school = sendSchool;
-        if (sendTaabuur !== null) args.p_taabuur = sendTaabuur;
-        var payload = JSON.stringify(args);
-        return rpc('app_push', args, { keepalive: payload.length < 60000 });
-      }).then(function (res) {
-        if (!res || res.ok !== true) {
-          var err = new Error('Supabase write failed: ' + ((res && res.error) || 'unknown'));
-          if (res && res.error === 'unauthorized') remove(CLOUD_SESSION_KEY);
-          err.permanent = !!(res && (res.error === 'forbidden' || res.error === 'unauthorized'));
-          throw err;
+        var mergedSchool = cloudSchool;
+        var needSchool = false;
+        if (localSchool && schoolPending) {
+          mergedSchool = mergeSchool(baseSchool, localSchool, cloudSchool);
+          needSchool = !cloudSchool || !same(mergedSchool, cloudSchool);
+        } else if (localSchool && !cloudSchool) {
+          mergedSchool = localSchool;
+          needSchool = true;
         }
-        ok = true;
-        if (writeGen === genAtStart) {
-          if (clearSchool) dirtySchool = false;
-          if (clearTaabuur) dirtyTaabuur = false;
-          syncDirty();
-          persistSyncState();
+
+        var mergedTaabuur = cloudTaabuur != null ? cloudTaabuur : localTaabuur;
+        var needTaabuur = false;
+        if (localTaabuur && taabuurPending) {
+          mergedTaabuur = mergeTaabuur(baseTaabuur, localTaabuur, cloudTaabuur);
+          needTaabuur = cloudTaabuur == null || !same(mergedTaabuur, cloudTaabuur);
+        } else if (localTaabuur && cloudTaabuur == null) {
+          mergedTaabuur = localTaabuur;
+          needTaabuur = true;
         }
+
+        /* Keep merged data visible & stored even while offline. */
+        if (mergedSchool) {
+          cache.school = mergedSchool;
+          save(SCHOOL_KEY, mergedSchool);
+          applyThemeToPage(mergedSchool.theme);
+        }
+        if (mergedTaabuur) {
+          cache.taabuur = mergedTaabuur;
+          save(TAABUUR_KEY, mergedTaabuur);
+        }
+
+        if (!needSchool && !needTaabuur) {
+          if (cloudSchool) {
+            adoptServerState({ school: cloudSchool, taabuur: cloudTaabuur });
+          } else {
+            saveBase({ school: mergedSchool, taabuur: mergedTaabuur });
+          }
+          clearIfCurrent();
+          doneOk = true;
+          return;
+        }
+
+        return ensureCloudSession().then(function (s) {
+          var args = { p_token: s.token };
+          if (needSchool && mergedSchool) {
+            var schoolPayload = clone(mergedSchool);
+            var mergedAtt = Array.isArray(schoolPayload.attendance) ? schoolPayload.attendance : [];
+            var mergedAttGone = Array.isArray(schoolPayload.attGone) ? schoolPayload.attGone : [];
+            delete schoolPayload.attendance;
+            delete schoolPayload.attGone;
+            delete schoolPayload.theme;
+            delete schoolPayload.themeUpdatedAt;
+            args.p_school = schoolPayload;
+            args.p_attendance = mergedAtt;
+            args.p_att_gone = mergedAttGone;
+            var cloudThemeAt = themeAt(cloudSchool);
+            var mergedThemeAt = themeAt(mergedSchool);
+            if (s.role === 'admin' && mergedSchool.theme &&
+                mergedThemeAt > cloudThemeAt &&
+                !same(mergedSchool.theme, cloudSchool ? cloudSchool.theme : null)) {
+              args.p_theme = mergedSchool.theme;
+              args.p_theme_at = mergedThemeAt;
+            }
+          }
+          if (needTaabuur && mergedTaabuur) args.p_taabuur = clone(mergedTaabuur);
+          var payloadSize = JSON.stringify(args).length;
+          return rpc('app_push', args, { keepalive: payloadSize < 60000 }).then(function (res) {
+            if (!res || res.ok !== true) {
+              var err = new Error('Supabase write failed: ' + ((res && res.error) || 'unknown'));
+              if (res && res.error === 'unauthorized') remove(CLOUD_SESSION_KEY);
+              err.permanent = !!(res && (res.error === 'forbidden' || res.error === 'unauthorized'));
+              throw err;
+            }
+            var outState = res.state && isObj(res.state.school) ? res.state : null;
+            if (outState && (res.schoolStale || res.taabuurStale) && attempt < 3) {
+              /* Another device pushed a newer document in between: merge again
+                 against the authoritative state and push both in one go. */
+              return step();
+            }
+            if (outState && writeGen === genAtStart) {
+              adoptServerState(outState);
+              dirtySchool = false;
+              dirtyTaabuur = false;
+              syncDirty();
+              persistSyncState();
+            } else if (outState) {
+              /* newer local edits happened during the push; keep them dirty */
+              saveBase(outState);
+            } else {
+              saveBase({ school: mergedSchool, taabuur: mergedTaabuur });
+              clearIfCurrent();
+            }
+            doneOk = true;
+          });
+        });
       });
-    }).catch(function (err) {
+    }
+
+    step().catch(function (err) {
       /* Offline or transient failure: keep the pending flag in localStorage
          and retry with backoff; an online event / native network callback
          also calls wakeSync() for an immediate flush. A permission refusal
@@ -534,7 +914,7 @@
       scheduleRetry();
     }).then(function () {
       inflight = false;
-      if (ok) {
+      if (doneOk) {
         retryDelay = RETRY_MIN;
         if (writeGen !== genAtStart && (dirtySchool || dirtyTaabuur)) {
           if (timer) clearTimeout(timer);
@@ -565,19 +945,13 @@
     timer = setTimeout(flush, 250);
   }
 
-  function themeLocal() {
-    var db = local(SCHOOL_KEY);
-    return db && db.theme ? db.theme : null;
-  }
-
   function adoptTheme(theme) {
     if (!theme) return;
-    if (JSON.stringify(theme) === JSON.stringify(themeLocal())) return;
     var db = local(SCHOOL_KEY) || {};
     db.theme = theme;
     save(SCHOOL_KEY, db);
     if (cache.school) cache.school.theme = theme;
-    if (window.School && window.School.applyTheme) window.School.applyTheme(theme);
+    applyThemeToPage(theme);
   }
 
   function pollTheme() {
@@ -595,7 +969,27 @@
         if (res && res.error === 'unauthorized') remove(CLOUD_SESSION_KEY);
         return;
       }
-      adoptTheme(res.theme);
+      var cloudTheme = res.theme;
+      if (!cloudTheme) return;
+      var cloudAt = docAt({ updatedAt: res.themeUpdatedAt });
+      var db = local(SCHOOL_KEY);
+      if (!db) return;
+      var localAt = themeAt(db);
+      /* Never override a newer local (unsynced) theme change; the flush
+         will push it to the server instead. */
+      if (localAt > cloudAt && db.theme && !same(db.theme, cloudTheme)) return;
+      if (same(db.theme, cloudTheme) && themeAt(db) === cloudAt) return;
+      db.theme = clone(cloudTheme);
+      if (cloudAt) db.themeUpdatedAt = cloudAt;
+      cache.school = db;
+      save(SCHOOL_KEY, db);
+      var b = loadBase();
+      if (b && b.school) {
+        b.school.theme = clone(cloudTheme);
+        if (cloudAt) b.school.themeUpdatedAt = cloudAt;
+        save(BASE_KEY, b);
+      }
+      applyThemeToPage(cloudTheme);
     }).catch(function () { /* offline or transient */ }).then(function () {
       themePollBusy = false;
     });
@@ -631,50 +1025,45 @@
     return pull().then(function (state) {
       var localSchool = local(SCHOOL_KEY);
       var localTaabuur = local(TAABUUR_KEY);
-      if (state && state.school) {
+      if (state && isObj(state.school)) {
         var cloudSchool = state.school;
-        var cloudTaabuur = state.taabuur;
-        var nextSchool = schoolWithLocalPassword(cloudSchool, localSchool);
+        var cloudTaabuur = state.taabuur == null ? null : state.taabuur;
+        var base = loadBase();
+        var baseSchool = base ? base.school : null;
+        var baseTaabuur = base ? base.taabuur : null;
+        if (!dirtySchool && localSchool && docAt(localSchool) > docAt(cloudSchool)) dirtySchool = true;
+        if (!dirtyTaabuur && localTaabuur && cloudTaabuur && docAt(localTaabuur) > docAt(cloudTaabuur)) dirtyTaabuur = true;
 
-        if (dirtySchool && localSchool && docAt(localSchool) >= docAt(cloudSchool)) {
-          cache.school = localSchool;
-        } else if (!dirtySchool && localSchool && docAt(localSchool) > docAt(cloudSchool)) {
-          cache.school = localSchool;
-          dirtySchool = true;
+        if (dirtySchool && localSchool) {
+          cache.school = mergeSchool(baseSchool, localSchool, cloudSchool);
+          save(SCHOOL_KEY, cache.school);
         } else {
-          nextSchool = applyGone(nextSchool);
-          cache.school = nextSchool;
-          save(SCHOOL_KEY, nextSchool);
-          if (dirtySchool && cloudWinsDoc(localSchool, cloudSchool)) dirtySchool = false;
-          if (nextSchool && nextSchool.theme && window.School && window.School.applyTheme) {
-            window.School.applyTheme(nextSchool.theme);
-          }
+          cache.school = cloudSchool;
+          save(SCHOOL_KEY, cloudSchool);
+          dirtySchool = false;
         }
 
-        if (cloudTaabuur != null) {
-          if (dirtyTaabuur && localTaabuur && docAt(localTaabuur) > docAt(cloudTaabuur)) {
-            cache.taabuur = localTaabuur;
-          } else if (!dirtyTaabuur && localTaabuur && docAt(localTaabuur) > docAt(cloudTaabuur) && !cloudWinsDoc(localTaabuur, cloudTaabuur)) {
-            cache.taabuur = localTaabuur;
-            dirtyTaabuur = true;
-          } else if (cloudWinsDoc(localTaabuur, cloudTaabuur) || !localTaabuur ||
-                     (docAt(localTaabuur) <= docAt(cloudTaabuur) && !dirtyTaabuur)) {
-            var ct = applyGone(cloudTaabuur);
-            cache.taabuur = ct;
-            save(TAABUUR_KEY, ct);
-            if (dirtyTaabuur && cloudWinsDoc(localTaabuur, cloudTaabuur)) dirtyTaabuur = false;
-          } else {
-            cache.taabuur = localTaabuur;
-          }
-        } else {
+        if (dirtyTaabuur && localTaabuur) {
+          cache.taabuur = mergeTaabuur(baseTaabuur, localTaabuur, cloudTaabuur);
+          save(TAABUUR_KEY, cache.taabuur);
+        } else if (cloudTaabuur != null) {
+          cache.taabuur = cloudTaabuur;
+          save(TAABUUR_KEY, cloudTaabuur);
+          dirtyTaabuur = false;
+        } else if (localTaabuur) {
           cache.taabuur = localTaabuur;
         }
+
+        if (!dirtySchool && !dirtyTaabuur) {
+          saveBase({ school: cloudSchool, taabuur: cloudTaabuur });
+        }
+        syncDirty();
+        persistSyncState();
+        applyThemeToPage((cache.school || {}).theme);
       } else {
         cache.school = localSchool;
         cache.taabuur = localTaabuur;
       }
-      syncDirty();
-      persistSyncState();
     }).catch(function () {
       /* Offline: keep using the data stored on the device. Pending edits
          stay marked dirty and are retried in the background. */
@@ -683,8 +1072,10 @@
     }).then(function () {
       booting = false;
       if (dirtySchool) queue('school');
-      if (dirtyTaabuur) queue('taabuur');
-      if (window.School && window.School.applyTheme) window.School.applyTheme();
+      else if (dirtyTaabuur) queue('taabuur');
+      if (window.School && window.School.applyTheme) {
+        try { window.School.applyTheme((cache.school && cache.school.theme) || undefined); } catch (e) { /* ignore */ }
+      }
     });
   }
 
@@ -693,7 +1084,11 @@
     clearRetry();
     retryDelay = RETRY_MIN;
     if (!sessionValid(local(CLOUD_SESSION_KEY)) && local(CLOUD_CREDS_KEY)) {
-      ensureCloudSession().then(function () { pollTheme(); }, function () {});
+      ensureCloudSession().then(function () {
+        pollTheme();
+        if (dirtySchool || dirtyTaabuur) flush();
+      }, function () {});
+      return;
     }
     if (dirtySchool || dirtyTaabuur) flush();
   }
@@ -721,7 +1116,8 @@
   }
 
   /* Used by the website login form when the device has no trusted local copy:
-     verify with the server, then pull the real cloud state into localStorage. */
+     verify with the server, then pull the real cloud state into localStorage.
+     Any unsynced local edits are merged (never wiped) and queued for upload. */
   function cloudLoginAndPull(role, identifier, password) {
     return rpc('app_login', {
       p_role: role,
@@ -732,19 +1128,45 @@
       saveCloudSession(res);
       remove(CLOUD_CREDS_KEY);
       return pull().then(function (state) {
-        if (!state || !state.school) return false;
-        var nextSchool = applyGone(state.school);
-        cache.school = nextSchool;
-        save(SCHOOL_KEY, nextSchool);
-        if (state.taabuur != null) {
-          var nextT = applyGone(state.taabuur);
-          cache.taabuur = nextT;
-          save(TAABUUR_KEY, nextT);
+        if (!state || !isObj(state.school)) return false;
+        var cloudSchool = state.school;
+        var cloudTaabuur = state.taabuur == null ? null : state.taabuur;
+        var localSchool = local(SCHOOL_KEY);
+        var localTaabuur = local(TAABUUR_KEY);
+        var base = loadBase();
+        var baseSchool = base ? base.school : null;
+        var baseTaabuur = base ? base.taabuur : null;
+        var finalSchool = cloudSchool;
+        if (localSchool && (dirtySchool || docAt(localSchool) > docAt(cloudSchool))) {
+          finalSchool = mergeSchool(baseSchool, localSchool, cloudSchool);
+          dirtySchool = !same(finalSchool, cloudSchool);
+        } else {
+          dirtySchool = false;
         }
-        if (nextSchool.theme && window.School && window.School.applyTheme) {
-          window.School.applyTheme(nextSchool.theme);
+        cache.school = finalSchool;
+        save(SCHOOL_KEY, finalSchool);
+
+        var finalTaabuur = cloudTaabuur != null ? cloudTaabuur : localTaabuur;
+        if (localTaabuur && (dirtyTaabuur || (cloudTaabuur && docAt(localTaabuur) > docAt(cloudTaabuur)))) {
+          finalTaabuur = mergeTaabuur(baseTaabuur, localTaabuur, cloudTaabuur);
+          dirtyTaabuur = cloudTaabuur == null || !same(finalTaabuur, cloudTaabuur);
+        } else if (cloudTaabuur != null) {
+          finalTaabuur = cloudTaabuur;
+          dirtyTaabuur = false;
         }
-        wakeSync();
+        if (finalTaabuur) {
+          cache.taabuur = finalTaabuur;
+          save(TAABUUR_KEY, finalTaabuur);
+        }
+        if (!dirtySchool && !dirtyTaabuur) {
+          saveBase({ school: cloudSchool, taabuur: cloudTaabuur });
+        }
+        syncDirty();
+        persistSyncState();
+        applyThemeToPage(finalSchool.theme);
+        if (dirtySchool || dirtyTaabuur) {
+          window.setTimeout(function () { wakeSync(); }, 0);
+        }
         return true;
       });
     }).catch(function () { return false; });
