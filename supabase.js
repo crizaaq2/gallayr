@@ -1,10 +1,13 @@
 (function () {
   'use strict';
 
-  var ENDPOINT = 'https://jotmokrlfagimoaucmts.supabase.co/rest/v1/app_state';
-  var KEY = 'sb_publishable_chn52B2z-3YE3cvKUO2qHw_Mj9a-HYI';
+  var SUPABASE_URL = 'https://jotmokrlfagimoaucmts.supabase.co';
+  var RPC_URL = SUPABASE_URL + '/rest/v1/rpc/';
+  var KEY = 'sb_publishable_77FwKoBrvWGwp3b4oh4MKQ_c_uflvck';
   var SCHOOL_KEY = 'gallayr_school_db_v1';
   var TAABUUR_KEY = 'gallayr_taabuur_db_v1';
+  var CLOUD_SESSION_KEY = 'gallayr_cloud_session_v1';
+  var CLOUD_CREDS_KEY = 'gallayr_cloud_creds_v1';
 
   window.SITE_BASE = '/';
   try {
@@ -21,6 +24,55 @@
   var dirtyTaabuur = false;
   var writeGen = 0;
   var SYNC_KEY = 'gallayr_site_sync_v1';
+
+  /* Offline resilience (APK): bounded network calls, backoff retries, and
+     automatic flush when the connection comes back. The cloud protocol,
+     keys, merge rules and tombstones are unchanged. */
+  var retryTimer = null;
+  var retryDelay = 2000;
+  var RETRY_MIN = 2000;
+  var RETRY_MAX = 30000;
+  var FETCH_TIMEOUT = 12000;
+  var themePollBusy = false;
+
+  function networkUp() {
+    return typeof navigator === 'undefined' || navigator.onLine !== false;
+  }
+
+  function timedFetch(url, opts) {
+    opts = opts || {};
+    if (typeof AbortController === 'undefined') return fetch(url, opts);
+    var ctrl = new AbortController();
+    var abortTimer = setTimeout(function () {
+      try { ctrl.abort(); } catch (e) { /* already settled */ }
+    }, FETCH_TIMEOUT);
+    opts.signal = ctrl.signal;
+    return fetch(url, opts).then(function (res) {
+      clearTimeout(abortTimer);
+      return res;
+    }, function (err) {
+      clearTimeout(abortTimer);
+      throw err;
+    });
+  }
+
+  function clearRetry() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
+
+  function scheduleRetry() {
+    if (AUTOMATED || retryTimer) return;
+    var delay = retryDelay;
+    retryDelay = Math.min(retryDelay * 2, RETRY_MAX);
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (booting || AUTOMATED || !(dirtySchool || dirtyTaabuur)) return;
+      flush();
+    }, delay);
+  }
 
   function syncDirty() {
     dirty = dirtySchool || dirtyTaabuur;
@@ -108,15 +160,148 @@
     } catch (e) { /* ignore storage failures */ }
   }
 
-  function pull() {
-    return fetch(ENDPOINT + '?id=eq.main&select=school,taabuur,updated_at', {
+  function remove(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+  }
+
+  /* All cloud access goes through server-side RPCs. The publishable key alone
+     cannot read or write any table; a real admin/teacher/parent login is
+     exchanged for a session token (kept on this device until logout). */
+  function rpc(name, payload, opts) {
+    opts = opts || {};
+    return timedFetch(RPC_URL + name, {
+      method: 'POST',
       headers: headers(),
-      cache: 'no-store'
+      body: JSON.stringify(payload || {}),
+      cache: 'no-store',
+      keepalive: !!opts.keepalive
     }).then(function (res) {
-      if (!res.ok) throw new Error('Supabase read failed: ' + res.status);
+      if (!res.ok) {
+        var err = new Error(name + ' failed: ' + res.status);
+        err.status = res.status;
+        throw err;
+      }
       return res.json();
-    }).then(function (rows) {
-      return rows && rows[0] ? rows[0] : null;
+    });
+  }
+
+  function saveCloudSession(res) {
+    save(CLOUD_SESSION_KEY, {
+      token: res.token,
+      role: res.role,
+      id: res.id,
+      name: res.name,
+      children: res.children || null,
+      expiresAt: res.expiresAt || null,
+      at: Date.now()
+    });
+  }
+
+  function sessionValid(s) {
+    if (!s || !s.token) return false;
+    if (s.expiresAt) {
+      var t = Date.parse(s.expiresAt);
+      if (isFinite(t) && t <= Date.now()) return false;
+    }
+    return true;
+  }
+
+  var sessionInflight = null;
+
+  /* Returns a valid cloud session. If the device logged in while offline,
+     the pending login is exchanged for a token as soon as Internet returns. */
+  function ensureCloudSession() {
+    var s = local(CLOUD_SESSION_KEY);
+    if (sessionValid(s)) return Promise.resolve(s);
+    var creds = local(CLOUD_CREDS_KEY);
+    if (!creds || !creds.role || creds.identifier == null || creds.password == null) {
+      var noSess = new Error('no cloud session');
+      noSess.permanent = true;
+      return Promise.reject(noSess);
+    }
+    if (sessionInflight) return sessionInflight;
+    sessionInflight = rpc('app_login', {
+      p_role: creds.role,
+      p_identifier: String(creds.identifier),
+      p_password: String(creds.password)
+    }).then(function (res) {
+      sessionInflight = null;
+      if (res && res.ok && res.token) {
+        saveCloudSession(res);
+        remove(CLOUD_CREDS_KEY);
+        return local(CLOUD_SESSION_KEY);
+      }
+      if (res && res.ok === false) remove(CLOUD_CREDS_KEY);
+      var err = new Error('cloud login failed: ' + ((res && res.error) || 'unknown'));
+      err.permanent = true;
+      throw err;
+    }, function (err) {
+      sessionInflight = null;
+      throw err;
+    });
+    return sessionInflight;
+  }
+
+  function cloudLogin(role, identifier, password) {
+    save(CLOUD_CREDS_KEY, {
+      role: role,
+      identifier: String(identifier || ''),
+      password: String(password || ''),
+      at: Date.now()
+    });
+    return rpc('app_login', {
+      p_role: role,
+      p_identifier: String(identifier || ''),
+      p_password: String(password || '')
+    }).then(function (res) {
+      if (res && res.ok && res.token) {
+        saveCloudSession(res);
+        remove(CLOUD_CREDS_KEY);
+        wakeSync();
+        return true;
+      }
+      if (res && res.ok === false) remove(CLOUD_CREDS_KEY);
+      return false;
+    }, function () {
+      /* Offline: pending login stays on the device and is exchanged for a
+         token automatically once the connection is back. */
+      return false;
+    });
+  }
+
+  function cloudLogout() {
+    var s = local(CLOUD_SESSION_KEY);
+    remove(CLOUD_SESSION_KEY);
+    remove(CLOUD_CREDS_KEY);
+    if (s && s.token) {
+      try {
+        rpc('app_logout', { p_token: s.token }, { keepalive: true }).catch(function () {});
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  function pull() {
+    return ensureCloudSession().then(function (s) {
+      return rpc('app_pull', { p_token: s.token });
+    }).then(function (res) {
+      if (res && res.ok === true) return res.state || null;
+      if (res && res.error === 'unauthorized') {
+        remove(CLOUD_SESSION_KEY);
+        var creds = local(CLOUD_CREDS_KEY);
+        if (creds) {
+          return ensureCloudSession().then(function (s2) {
+            return rpc('app_pull', { p_token: s2.token });
+          }).then(function (res2) {
+            if (res2 && res2.ok === true) return res2.state || null;
+            var e2 = new Error('Supabase read failed: ' + ((res2 && res2.error) || 'unknown'));
+            e2.permanent = !!(res2 && (res2.error === 'unauthorized' || res2.error === 'forbidden'));
+            throw e2;
+          });
+        }
+      }
+      var err = new Error('Supabase read failed: ' + ((res && res.error) || 'unknown'));
+      err.permanent = !!(res && (res.error === 'unauthorized' || res.error === 'forbidden'));
+      throw err;
     });
   }
 
@@ -271,13 +456,15 @@
     if (booting || AUTOMATED || inflight || !(dirtySchool || dirtyTaabuur)) return;
     inflight = true;
     var genAtStart = writeGen;
+    var ok = false;
+    var permanentFailure = false;
     var localSchool = cache.school || local(SCHOOL_KEY);
     var localTaabuur = cache.taabuur || local(TAABUUR_KEY);
     pull().then(function (state) {
       var cloudSchool = state && state.school;
       var cloudTaabuur = state ? state.taabuur : null;
-      var body = { id: 'main', updated_at: new Date().toISOString() };
-      var anyPush = false;
+      var sendSchool = null;
+      var sendTaabuur = null;
       var clearSchool = false;
       var clearTaabuur = false;
 
@@ -286,8 +473,7 @@
           adoptCloudSchool(cloudSchool, localSchool);
           clearSchool = true;
         } else {
-          body.school = sanitizeForPush(localSchool, cloudSchool);
-          anyPush = true;
+          sendSchool = sanitizeForPush(localSchool, cloudSchool);
           clearSchool = true;
         }
       }
@@ -297,30 +483,36 @@
           adoptCloudTaabuur(cloudTaabuur);
           clearTaabuur = true;
         } else {
-          body.taabuur = sanitizeForPush(localTaabuur, cloudTaabuur);
-          anyPush = true;
+          sendTaabuur = sanitizeForPush(localTaabuur, cloudTaabuur);
           clearTaabuur = true;
         }
       }
 
-      if (!anyPush) {
+      if (sendSchool === null && sendTaabuur === null) {
         if (writeGen === genAtStart) {
           if (clearSchool) dirtySchool = false;
           if (clearTaabuur) dirtyTaabuur = false;
           syncDirty();
           persistSyncState();
         }
+        ok = true;
         return;
       }
 
-      var payload = JSON.stringify(body);
-      return fetch(ENDPOINT + '?on_conflict=id', {
-        method: 'POST',
-        headers: headers({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-        body: payload,
-        keepalive: payload.length < 60000
+      return ensureCloudSession().then(function (s) {
+        var args = { p_token: s.token };
+        if (sendSchool !== null) args.p_school = sendSchool;
+        if (sendTaabuur !== null) args.p_taabuur = sendTaabuur;
+        var payload = JSON.stringify(args);
+        return rpc('app_push', args, { keepalive: payload.length < 60000 });
       }).then(function (res) {
-        if (!res.ok) throw new Error('Supabase write failed: ' + res.status);
+        if (!res || res.ok !== true) {
+          var err = new Error('Supabase write failed: ' + ((res && res.error) || 'unknown'));
+          if (res && res.error === 'unauthorized') remove(CLOUD_SESSION_KEY);
+          err.permanent = !!(res && (res.error === 'forbidden' || res.error === 'unauthorized'));
+          throw err;
+        }
+        ok = true;
         if (writeGen === genAtStart) {
           if (clearSchool) dirtySchool = false;
           if (clearTaabuur) dirtyTaabuur = false;
@@ -328,17 +520,34 @@
           persistSyncState();
         }
       });
-    }).catch(function () {
+    }).catch(function (err) {
+      /* Offline or transient failure: keep the pending flag in localStorage
+         and retry with backoff; an online event / native network callback
+         also calls wakeSync() for an immediate flush. A permission refusal
+         (logged out, parent token) waits instead for the next login/edit. */
       syncDirty();
       persistSyncState();
+      if (err && err.permanent) {
+        permanentFailure = true;
+        return;
+      }
+      scheduleRetry();
     }).then(function () {
       inflight = false;
-      if (dirtySchool || dirtyTaabuur) flush();
+      if (ok) {
+        retryDelay = RETRY_MIN;
+        if (writeGen !== genAtStart && (dirtySchool || dirtyTaabuur)) {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(flush, 300);
+        }
+      } else if (!permanentFailure && (dirtySchool || dirtyTaabuur)) {
+        scheduleRetry();
+      }
     });
   }
 
   function queue(which) {
-    if (booting || AUTOMATED) return;
+    if (AUTOMATED) return;
     writeGen++;
     if (which === 'school') dirtySchool = true;
     else if (which === 'taabuur') dirtyTaabuur = true;
@@ -348,6 +557,10 @@
     }
     syncDirty();
     persistSyncState();
+    /* An edit made while the boot pull is still in flight must not be lost:
+       the pending flag is now saved, and boot() schedules the flush. */
+    if (booting) return;
+    clearRetry();
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, 250);
   }
@@ -368,19 +581,38 @@
   }
 
   function pollTheme() {
-    if (booting || AUTOMATED) return;
+    if (booting || AUTOMATED || themePollBusy || !networkUp()) return;
+    var sess = local(CLOUD_SESSION_KEY);
+    if (!sessionValid(sess)) {
+      if (local(CLOUD_CREDS_KEY)) ensureCloudSession().catch(function () {});
+      return;
+    }
     var editing = document.querySelector('[data-view="theme"].is-active');
     if (editing) return;
-    fetch(ENDPOINT + '?id=eq.main&select=school->theme', {
-      headers: headers(),
-      cache: 'no-store'
-    }).then(function (res) {
-      if (!res.ok) throw new Error('theme poll failed: ' + res.status);
-      return res.json();
-    }).then(function (rows) {
-      var theme = rows && rows[0] && rows[0].school ? rows[0].school.theme : null;
-      adoptTheme(theme);
-    }).catch(function () { /* offline or transient */ });
+    themePollBusy = true;
+    rpc('app_theme', { p_token: sess.token }).then(function (res) {
+      if (!res || res.ok !== true) {
+        if (res && res.error === 'unauthorized') remove(CLOUD_SESSION_KEY);
+        return;
+      }
+      adoptTheme(res.theme);
+    }).catch(function () { /* offline or transient */ }).then(function () {
+      themePollBusy = false;
+    });
+  }
+
+  /* Fresh visitor with no local data and no login: show only the public
+     published Taabuur results (never staff/student/fee data). */
+  function bootPublic() {
+    return rpc('app_public_results', {}).then(function (res) {
+      if (!res || res.ok !== true || !res.state) return;
+      if (res.state.school && !local(SCHOOL_KEY)) save(SCHOOL_KEY, res.state.school);
+      if (res.state.taabuur && !local(TAABUUR_KEY)) save(TAABUUR_KEY, res.state.taabuur);
+    }).catch(function () { /* offline or transient */ }).then(function () {
+      cache.school = local(SCHOOL_KEY);
+      cache.taabuur = local(TAABUUR_KEY);
+      booting = false;
+    });
   }
 
   function boot() {
@@ -391,6 +623,11 @@
       return Promise.resolve();
     }
     loadSyncState();
+    var hasLocal = !!(local(SCHOOL_KEY) || local(TAABUUR_KEY));
+    var hasCloudLogin = sessionValid(local(CLOUD_SESSION_KEY)) || !!local(CLOUD_CREDS_KEY);
+    if (!hasLocal && !hasCloudLogin) {
+      return bootPublic();
+    }
     return pull().then(function (state) {
       var localSchool = local(SCHOOL_KEY);
       var localTaabuur = local(TAABUUR_KEY);
@@ -438,27 +675,79 @@
       }
       syncDirty();
       persistSyncState();
-      if (dirtySchool || dirtyTaabuur) queue();
     }).catch(function () {
+      /* Offline: keep using the data stored on the device. Pending edits
+         stay marked dirty and are retried in the background. */
       cache.school = local(SCHOOL_KEY);
       cache.taabuur = local(TAABUUR_KEY);
-      if (dirtySchool || dirtyTaabuur) queue();
     }).then(function () {
       booting = false;
+      if (dirtySchool) queue('school');
+      if (dirtyTaabuur) queue('taabuur');
       if (window.School && window.School.applyTheme) window.School.applyTheme();
     });
+  }
+
+  function wakeSync() {
+    if (booting || AUTOMATED) return;
+    clearRetry();
+    retryDelay = RETRY_MIN;
+    if (!sessionValid(local(CLOUD_SESSION_KEY)) && local(CLOUD_CREDS_KEY)) {
+      ensureCloudSession().then(function () { pollTheme(); }, function () {});
+    }
+    if (dirtySchool || dirtyTaabuur) flush();
+  }
+
+  function resumeSync() {
+    if (booting || AUTOMATED) return;
+    wakeSync();
+    pollTheme();
   }
 
   if (!AUTOMATED && typeof window !== 'undefined' && window.setInterval) {
     window.setInterval(pollTheme, 10000);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pagehide', function () { flush(); });
+      window.addEventListener('online', wakeSync);
+      window.addEventListener('gallayr-online', wakeSync);
+      window.addEventListener('gallayr-resume', resumeSync);
     }
     if (typeof document !== 'undefined' && document.addEventListener) {
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') flush();
+        else resumeSync();
       });
     }
+  }
+
+  /* Used by the website login form when the device has no trusted local copy:
+     verify with the server, then pull the real cloud state into localStorage. */
+  function cloudLoginAndPull(role, identifier, password) {
+    return rpc('app_login', {
+      p_role: role,
+      p_identifier: String(identifier || ''),
+      p_password: String(password || '')
+    }).then(function (res) {
+      if (!res || !res.ok || !res.token) return false;
+      saveCloudSession(res);
+      remove(CLOUD_CREDS_KEY);
+      return pull().then(function (state) {
+        if (!state || !state.school) return false;
+        var nextSchool = applyGone(state.school);
+        cache.school = nextSchool;
+        save(SCHOOL_KEY, nextSchool);
+        if (state.taabuur != null) {
+          var nextT = applyGone(state.taabuur);
+          cache.taabuur = nextT;
+          save(TAABUUR_KEY, nextT);
+        }
+        if (nextSchool.theme && window.School && window.School.applyTheme) {
+          window.School.applyTheme(nextSchool.theme);
+        }
+        wakeSync();
+        return true;
+      });
+    }).catch(function () { return false; });
   }
 
   window.SupabaseSync = {
@@ -475,8 +764,29 @@
       if (db) cache.school = db;
     },
     adoptTheme: adoptTheme,
-    flushNow: function () { flush(); }
+    flushNow: function () { flush(); },
+    syncNow: wakeSync,
+    login: cloudLogin,
+    cloudLoginAndPull: cloudLoginAndPull,
+    logout: cloudLogout,
+    hasSession: function () { return sessionValid(local(CLOUD_SESSION_KEY)); },
+    hasPendingLogin: function () { return !!local(CLOUD_CREDS_KEY); }
   };
+
+  /* First launch on this device: start from the bundled snapshot of the real
+     cloud database, so using the app offline never starts from an outdated
+     demo seed that would later overwrite the cloud when Internet returns.
+     Online launches still pull the latest cloud row in boot() as usual. */
+  function seedBaseline() {
+    try {
+      if (localStorage.getItem(SCHOOL_KEY) || localStorage.getItem(TAABUUR_KEY)) return;
+      var b = window.GALLAYR_CLOUD_BASELINE;
+      if (!b) return;
+      if (b.school) localStorage.setItem(SCHOOL_KEY, JSON.stringify(b.school));
+      if (b.taabuur) localStorage.setItem(TAABUUR_KEY, JSON.stringify(b.taabuur));
+    } catch (e) { /* ignore quota / storage errors */ }
+  }
+  seedBaseline();
 
   boot();
 })();
