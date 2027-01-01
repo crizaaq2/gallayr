@@ -613,13 +613,25 @@
           }
           if (!parsed.theme) {
             parsed.theme = cloneTheme();
-            write(parsed);
+            /* storage repair only — do not stamp updatedAt or push */
+            try { localStorage.setItem(DB_KEY, JSON.stringify(parsed)); } catch (e) { /* ignore */ }
           }
           return parsed;
         }
       }
     } catch (e) { /* corrupted storage, reseed */ }
     var fresh = seed();
+    /* Fresh visitor: start with the public website theme when one is known. */
+    try {
+      var pubRaw = localStorage.getItem('gallayr_public_theme_v1');
+      if (pubRaw) {
+        var pub = JSON.parse(pubRaw);
+        if (pub && pub.theme) {
+          fresh.theme = normalizeTheme(pub.theme);
+          if (pub.themeUpdatedAt) fresh.themeUpdatedAt = pub.themeUpdatedAt;
+        }
+      }
+    } catch (e) { /* ignore */ }
     /* Seed is baseline, not a user edit: do not stamp updatedAt or push —
        a stamped seed would outrank an unstamped cloud document. */
     try { localStorage.setItem(DB_KEY, JSON.stringify(fresh)); } catch (e) { /* ignore */ }
