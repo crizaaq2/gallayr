@@ -659,6 +659,31 @@
     return st ? st.name : id;
   }
 
+  function attKey(studentId, date) {
+    return String(studentId == null ? '' : studentId) + '|' + String(date == null ? '' : date);
+  }
+
+  function addAttGone(db, rec, at) {
+    if (!rec) return;
+    var key = attKey(rec.studentId, rec.date);
+    if (!Array.isArray(db.attGone)) db.attGone = [];
+    db.attGone = db.attGone.filter(function (g) { return !g || g.key !== key; });
+    db.attGone.push({
+      key: key,
+      id: rec.id,
+      studentId: rec.studentId,
+      date: rec.date,
+      at: at || Date.now()
+    });
+    if (db.attGone.length > 1000) db.attGone = db.attGone.slice(-1000);
+  }
+
+  function clearAttGone(db, studentId, date) {
+    if (!Array.isArray(db.attGone)) return;
+    var key = attKey(studentId, date);
+    db.attGone = db.attGone.filter(function (g) { return !g || g.key !== key; });
+  }
+
   function teacherName(db, id) {
     if (id === 'admin') return 'Admin';
     var t = db.teachers.filter(function (x) { return x.id === id; })[0];
@@ -961,6 +986,7 @@
       }
       var db = read();
       db.theme = normalizeTheme(theme);
+      db.themeUpdatedAt = Date.now();
       logActivity(db, 'theme', 'Website appearance updated (' + db.theme.background.mode + ' background)', 'admin');
       if (!write(db)) return { ok: false, error: 'Browser storage is full — use a smaller background image.' };
       if (window.SupabaseSync && window.SupabaseSync.flushNow) window.SupabaseSync.flushNow();
@@ -973,6 +999,7 @@
       if (!sess || sess.role !== 'admin') return { ok: false, error: 'Only the administrator can reset the theme' };
       var db = read();
       db.theme = cloneTheme();
+      db.themeUpdatedAt = Date.now();
       logActivity(db, 'theme', 'Appearance reset to default', 'admin');
       if (!write(db)) return { ok: false, error: 'Browser storage is full.' };
       if (window.SupabaseSync && window.SupabaseSync.flushNow) window.SupabaseSync.flushNow();
@@ -1074,6 +1101,8 @@
       db.students = db.students.filter(function (x) { return x.id !== id; });
       if (db.students.length === before) return { ok: false, error: 'Student not found' };
       db.results = db.results.filter(function (r) { return r.studentId !== id; });
+      var removedAtt = db.attendance.filter(function (a) { return a.studentId === id; });
+      removedAtt.forEach(function (a) { addAttGone(db, a); });
       db.attendance = db.attendance.filter(function (a) { return a.studentId !== id; });
       if (!Array.isArray(db.gone)) db.gone = [];
       var sid = String(id);
@@ -1322,25 +1351,30 @@
           return a.studentId === rec.studentId && a.date === rec.date;
         })[0];
         var status = ['present', 'absent', 'late', 'sick'].indexOf(rec.status) !== -1 ? rec.status : 'present';
+        var nowIso = new Date().toISOString();
+        var nowMs = Date.now();
         if (existing) {
           existing.status = status;
           existing.note = rec.note || existing.note || '';
           existing.markedBy = byId;
           existing.approval = 'pending';
-          existing.submittedAt = new Date().toISOString();
+          existing.submittedAt = nowIso;
+          existing.updatedAt = nowMs;
         } else {
           db.counters.attendance = (db.counters.attendance || 0) + 1;
           db.attendance.push({
-            id: 'ATT' + pad(db.counters.attendance, 5),
+            id: 'ATT' + nowMs.toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(),
             studentId: rec.studentId,
             date: rec.date,
             status: status,
             note: rec.note || '',
             markedBy: byId,
             approval: 'pending',
-            submittedAt: new Date().toISOString()
+            submittedAt: nowIso,
+            updatedAt: nowMs
           });
         }
+        clearAttGone(db, rec.studentId, rec.date);
         added++;
       });
       if (added) logActivity(db, 'attendance', 'Attendance submitted for ' + added + ' student(s)', byId);
@@ -1353,6 +1387,7 @@
       var a = db.attendance.filter(function (x) { return x.id === id; })[0];
       if (!a) return { ok: false, error: 'Record not found' };
       a.approval = approval === 'approved' ? 'approved' : approval === 'rejected' ? 'rejected' : 'pending';
+      a.updatedAt = Date.now();
       logActivity(db, 'attendance', 'Attendance ' + a.id + ' marked ' + a.approval, 'admin');
       write(db);
       return { ok: true, record: a };
@@ -1361,9 +1396,11 @@
     bulkAttendanceStatus: function (ids, approval, by) {
       var db = read();
       var count = 0;
+      var nowMs = Date.now();
       db.attendance.forEach(function (a) {
         if (ids.indexOf(a.id) !== -1) {
           a.approval = approval;
+          a.updatedAt = nowMs;
           count++;
         }
       });
@@ -1374,9 +1411,11 @@
 
     deleteAttendance: function (id) {
       var db = read();
-      var before = db.attendance.length;
+      var rec = db.attendance.filter(function (x) { return x.id === id; })[0];
+      if (!rec) return { ok: false, error: 'Record not found' };
       db.attendance = db.attendance.filter(function (x) { return x.id !== id; });
-      if (db.attendance.length === before) return { ok: false, error: 'Record not found' };
+      addAttGone(db, rec, Date.now());
+      logActivity(db, 'attendance', 'Attendance record removed: ' + id, 'admin');
       write(db);
       return { ok: true };
     },
