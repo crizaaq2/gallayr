@@ -2020,6 +2020,19 @@
     });
   }
 
+  /* Live repaint when the profile (avatar/name) arrives from the cloud. */
+  window.addEventListener('gallayr-profile', function () {
+    var fresh = School.getTeacher(teacher.id);
+    if (!fresh) return;
+    teacher.name = fresh.name || teacher.name;
+    teacher.avatar = fresh.avatar || '';
+    var head = document.getElementById('userAvatar');
+    if (head) UI.paintAvatar(head, teacher.avatar);
+    var nm = document.getElementById('userName');
+    if (nm) nm.textContent = teacher.name;
+    if (!stagedAvatar) setProfileAvatar(teacher.avatar);
+  });
+
   var quickBtns = document.querySelectorAll('[data-quick]');
   quickBtns.forEach(function (btn) {
     btn.addEventListener('click', function () {
