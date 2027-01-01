@@ -259,6 +259,23 @@
     }
   }
 
+  /* The server rejected our stored token (expired/revoked): drop it and
+     send the user through the login form once so a fresh cloud session is
+     created. Offline failures never reach here, so offline use is unaffected. */
+  var authLostBusy = false;
+  function handleAuthLost() {
+    remove(CLOUD_SESSION_KEY);
+    if (local(CLOUD_CREDS_KEY)) return;
+    if (authLostBusy) return;
+    authLostBusy = true;
+    try {
+      if (window.School && window.School.clearSession) window.School.clearSession();
+      if (window.UI && window.UI.redirect) window.UI.redirect('/login/');
+      else if (window.location) window.location.href = (window.SITE_BASE || '/') + 'login/';
+    } catch (e) { /* ignore */ }
+    setTimeout(function () { authLostBusy = false; }, 3000);
+  }
+
   function pull() {
     return ensureCloudSession().then(function (s) {
       return rpc('app_pull', { p_token: s.token });
@@ -274,9 +291,11 @@
             if (res2 && res2.ok === true) return res2.state || null;
             var e2 = new Error('Supabase read failed: ' + ((res2 && res2.error) || 'unknown'));
             e2.permanent = !!(res2 && (res2.error === 'unauthorized' || res2.error === 'forbidden'));
+            if (res2 && res2.error === 'unauthorized') handleAuthLost();
             throw e2;
           });
         }
+        handleAuthLost();
       }
       var err = new Error('Supabase read failed: ' + ((res && res.error) || 'unknown'));
       err.permanent = !!(res && (res.error === 'unauthorized' || res.error === 'forbidden'));
@@ -878,7 +897,7 @@
           return rpc('app_push', args, { keepalive: payloadSize < 60000 }).then(function (res) {
             if (!res || res.ok !== true) {
               var err = new Error('Supabase write failed: ' + ((res && res.error) || 'unknown'));
-              if (res && res.error === 'unauthorized') remove(CLOUD_SESSION_KEY);
+              if (res && res.error === 'unauthorized') handleAuthLost();
               err.permanent = !!(res && (res.error === 'forbidden' || res.error === 'unauthorized'));
               throw err;
             }
@@ -973,7 +992,7 @@
     themePollBusy = true;
     rpc('app_theme', { p_token: sess.token }).then(function (res) {
       if (!res || res.ok !== true) {
-        if (res && res.error === 'unauthorized') remove(CLOUD_SESSION_KEY);
+        if (res && res.error === 'unauthorized') handleAuthLost();
         return;
       }
       var cloudTheme = res.theme;
