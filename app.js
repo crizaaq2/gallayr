@@ -488,6 +488,31 @@
   window.UI = UI;
   UI.mountNotifications();
 
+  /* ---------------- stay signed in until logout ---------------- */
+  (function autoResumeSession() {
+    var session = window.School && School.session ? School.session() : null;
+    if (!session || !session.role) return;
+    /* One-time upgrade migration: old local sessions have no cloud token.
+       Ask to sign in again so a server-verified cloud session is created;
+       local data stays untouched and offline login still works. */
+    if (window.SupabaseSync && SupabaseSync.hasSession && SupabaseSync.hasPendingLogin &&
+        !SupabaseSync.hasSession() && !SupabaseSync.hasPendingLogin()) {
+      try { School.clearSession(); } catch (e) { /* ignore */ }
+      return;
+    }
+    var dashboards = {
+      admin: '/admin/dashboard/',
+      teacher: '/teacher/dashboard/',
+      parent: '/parent/dashboard/'
+    };
+    var dest = dashboards[session.role];
+    if (!dest) return;
+    // Any login/landing page: if already signed in, go straight to the dashboard.
+    if (document.querySelector('[data-login-form]')) {
+      UI.redirect(dest);
+    }
+  })();
+
   /* ---------------- login forms ---------------- */
   function finishLogin(kind, result, idVal, passVal) {
     var dest = kind === 'admin' ? '/admin/dashboard/' :
