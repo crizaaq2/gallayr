@@ -2636,6 +2636,24 @@
     });
   }
 
+  /* Live repaint when the profile (avatar/name) arrives from the cloud. */
+  window.addEventListener('gallayr-profile', function () {
+    var acc = readAdminAccount();
+    var head = document.getElementById('userAvatar');
+    if (head) UI.paintAvatar(head, acc.avatar);
+    if (userName) userName.textContent = acc.name || 'Admin';
+    if (profileLoaded) {
+      profileAvatar = acc.avatar || '';
+      paintProfileAvatar();
+      var ids = ['profUsername', 'profName', 'profEmail', 'profPhone'];
+      var vals = [acc.username, acc.name, acc.email, acc.phone];
+      ids.forEach(function (id, i) {
+        var el = $(id);
+        if (el && document.activeElement !== el) el.value = vals[i];
+      });
+    }
+  });
+
   var profilePasswordForm = $('profilePasswordForm');
   if (profilePasswordForm) {
     profilePasswordForm.addEventListener('submit', function (event) {
