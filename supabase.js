@@ -10,6 +10,7 @@
   var CLOUD_CREDS_KEY = 'gallayr_cloud_creds_v1';
   var SYNC_KEY = 'gallayr_site_sync_v1';
   var BASE_KEY = 'gallayr_sync_base_v1';
+  var PUBLIC_THEME_KEY = 'gallayr_public_theme_v1';
 
   window.SITE_BASE = '/';
   try {
@@ -491,14 +492,18 @@
     if (cTheme == null) return { theme: lTheme || null, themeUpdatedAt: lAt || 0 };
     if (lTheme == null) return { theme: cTheme, themeUpdatedAt: cAt || 0 };
     if (same(lTheme, cTheme)) return { theme: cTheme, themeUpdatedAt: cAt || lAt || 0 };
-    var localChanged = bTheme == null ? true : !same(lTheme, bTheme);
-    var cloudChanged = bTheme == null ? true : !same(cTheme, bTheme);
+    /* No base snapshot yet (legacy device): newest timestamp decides, cloud on tie. */
+    if (bTheme == null) {
+      if ((lAt || localTs || 0) > (cAt || cloudTs || 0)) {
+        return { theme: lTheme, themeUpdatedAt: lAt || localTs || 0 };
+      }
+      return { theme: cTheme, themeUpdatedAt: cAt || 0 };
+    }
+    var localChanged = !same(lTheme, bTheme);
+    var cloudChanged = !same(cTheme, bTheme);
     if (!localChanged) return { theme: cTheme, themeUpdatedAt: cAt || 0 };
     if (!cloudChanged) return { theme: lTheme, themeUpdatedAt: lAt || localTs || 0 };
-    /* both changed: newest timestamp wins, website/cloud wins ties */
-    if ((lAt || localTs || 0) > (cAt || cloudTs || 0)) {
-      return { theme: lTheme, themeUpdatedAt: lAt || localTs || 0 };
-    }
+    /* Both sides changed the theme: the cloud/website value is authoritative. */
     return { theme: cTheme, themeUpdatedAt: cAt || 0 };
   }
 
@@ -859,11 +864,13 @@
             args.p_att_gone = mergedAttGone;
             var cloudThemeAt = themeAt(cloudSchool);
             var mergedThemeAt = themeAt(mergedSchool);
+            /* Only an actually changed theme reaches here (the merge keeps the
+               cloud/website theme whenever both sides differ). Bump past the
+               cloud timestamp so legacy timestamp-less edits are accepted. */
             if (s.role === 'admin' && mergedSchool.theme &&
-                mergedThemeAt > cloudThemeAt &&
                 !same(mergedSchool.theme, cloudSchool ? cloudSchool.theme : null)) {
               args.p_theme = mergedSchool.theme;
-              args.p_theme_at = mergedThemeAt;
+              args.p_theme_at = Math.max(mergedThemeAt || 0, cloudThemeAt + 1);
             }
           }
           if (needTaabuur && mergedTaabuur) args.p_taabuur = clone(mergedTaabuur);
@@ -975,9 +982,9 @@
       var db = local(SCHOOL_KEY);
       if (!db) return;
       var localAt = themeAt(db);
-      /* Never override a newer local (unsynced) theme change; the flush
-         will push it to the server instead. */
-      if (localAt > cloudAt && db.theme && !same(db.theme, cloudTheme)) return;
+      /* Never override a newer local (unsynced) theme change while it is
+         still pending upload; the flush will push it to the server instead. */
+      if (dirtySchool && localAt > cloudAt && db.theme && !same(db.theme, cloudTheme)) return;
       if (same(db.theme, cloudTheme) && themeAt(db) === cloudAt) return;
       db.theme = clone(cloudTheme);
       if (cloudAt) db.themeUpdatedAt = cloudAt;
@@ -1000,7 +1007,14 @@
   function bootPublic() {
     return rpc('app_public_results', {}).then(function (res) {
       if (!res || res.ok !== true || !res.state) return;
-      if (res.state.school && !local(SCHOOL_KEY)) save(SCHOOL_KEY, res.state.school);
+      var pubSchool = isObj(res.state.school) ? res.state.school : null;
+      var pubTheme = pubSchool && isObj(pubSchool.theme) ? pubSchool.theme : null;
+      if (pubTheme) {
+        /* Public theme is readable without login, so every visitor sees the
+           website theme. Never store a partial school document. */
+        save(PUBLIC_THEME_KEY, { theme: pubTheme, themeUpdatedAt: docAt({ updatedAt: pubSchool.themeUpdatedAt }) });
+        applyThemeToPage(pubTheme);
+      }
       if (res.state.taabuur && !local(TAABUUR_KEY)) save(TAABUUR_KEY, res.state.taabuur);
     }).catch(function () { /* offline or transient */ }).then(function () {
       cache.school = local(SCHOOL_KEY);
