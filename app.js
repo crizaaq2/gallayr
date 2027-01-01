@@ -489,6 +489,20 @@
   UI.mountNotifications();
 
   /* ---------------- login forms ---------------- */
+  function finishLogin(kind, result, idVal, passVal) {
+    var dest = kind === 'admin' ? '/admin/dashboard/' :
+      kind === 'teacher' ? '/teacher/dashboard/' : '/parent/dashboard/';
+    /* Register a cloud session (or keep it pending while offline) so edits
+       sync automatically when Internet is available. */
+    if (window.SupabaseSync && SupabaseSync.login) {
+      try { SupabaseSync.login(kind, idVal, passVal); } catch (e) { /* local login works offline */ }
+    }
+    if (kind === 'admin') showToast('Welcome back, admin.');
+    else if (kind === 'teacher') showToast('Welcome, ' + result.teacher.name + '.');
+    else showToast('Welcome to the Parent Portal.');
+    window.setTimeout(function () { UI.redirect(dest); }, 350);
+  }
+
   document.querySelectorAll('[data-login-form]').forEach(function (form) {
     form.addEventListener('submit', function (event) {
       event.preventDefault();
@@ -498,40 +512,34 @@
       var idVal = idInput ? idInput.value : '';
       var passVal = passInput ? passInput.value : '';
 
-      if (kind === 'admin') {
-        var admin = School.loginAdmin(idVal, passVal);
-        if (admin.ok) {
-          showToast('Welcome back, admin.');
-          window.setTimeout(function () { UI.redirect('/admin/dashboard/'); }, 350);
-        } else {
-          showToast(admin.error || 'Invalid credentials', true);
-        }
+      var result;
+      if (kind === 'admin') result = School.loginAdmin(idVal, passVal);
+      else if (kind === 'teacher') result = School.loginTeacher(idVal, passVal);
+      else if (kind === 'parent') result = School.loginParent(idVal, passVal);
+      else result = { ok: false, error: 'Invalid credentials' };
+
+      if (result && result.ok) {
+        finishLogin(kind, result, idVal, passVal);
         return;
       }
 
-      if (kind === 'teacher') {
-        var teacher = School.loginTeacher(idVal, passVal);
-        if (teacher.ok) {
-          showToast('Welcome, ' + teacher.teacher.name + '.');
-          window.setTimeout(function () { UI.redirect('/teacher/dashboard/'); }, 350);
-        } else {
-          showToast(teacher.error || 'Invalid credentials', true);
-        }
+      /* No trusted local copy (fresh browser): verify with the server, pull
+         the real cloud data, then sign in locally. */
+      if (window.SupabaseSync && SupabaseSync.cloudLoginAndPull) {
+        SupabaseSync.cloudLoginAndPull(kind, idVal, passVal).then(function (ok) {
+          if (!ok) {
+            showToast((result && result.error) || 'Invalid credentials', true);
+            return;
+          }
+          var again = kind === 'admin' ? School.loginAdmin(idVal, passVal) :
+            kind === 'teacher' ? School.loginTeacher(idVal, passVal) : School.loginParent(idVal, passVal);
+          if (again && again.ok) finishLogin(kind, again, idVal, passVal);
+          else showToast((again && again.error) || 'Invalid credentials', true);
+        });
         return;
       }
 
-      if (kind === 'parent') {
-        var parent = School.loginParent(idVal, passVal);
-        if (parent.ok) {
-          showToast('Welcome to the Parent Portal.');
-          window.setTimeout(function () { UI.redirect('/parent/dashboard/'); }, 350);
-        } else {
-          showToast(parent.error || 'Invalid credentials', true);
-        }
-        return;
-      }
-
-      showToast('Invalid credentials', true);
+      showToast((result && result.error) || 'Invalid credentials', true);
     });
   });
 
