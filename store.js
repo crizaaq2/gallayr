@@ -867,6 +867,9 @@
 
     clearSession: function () {
       localStorage.removeItem(SESSION_KEY);
+      if (window.SupabaseSync && window.SupabaseSync.logout) {
+        try { window.SupabaseSync.logout(); } catch (e) { /* ignore */ }
+      }
     },
 
     loginAdmin: function (username, password) {
