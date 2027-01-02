@@ -1,14 +1,17 @@
 /* GALLAYR School — "Install / Update the Android app" banner for website visitors.
    Hidden inside the Android app itself (appassets.androidplatform.net) and on
-   iOS. Dismiss hides it for 3 days for the current APK version; downloading
-   hides it until a newer APK version is published. Bump APK_VERSION whenever
-   downloads/gallayr-school.apk is replaced, so the banner appears again. */
+   iOS. A browser cannot see whether an APK is still installed on the phone,
+   so hiding is time-limited: after downloading it is hidden for 24 hours and
+   after closing (x) for 3 days, then it comes back. A new APK version shows
+   the banner again immediately (as "Update APK"). Bump APK_VERSION whenever
+   downloads/gallayr-school.apk is replaced. */
 (function () {
   'use strict';
 
   var APK_VERSION = '2.0';
   var STATE_KEY = 'gallayr_install_banner_v2';
   var DISMISS_MS = 3 * 24 * 60 * 60 * 1000;
+  var DOWNLOAD_HIDE_MS = 24 * 60 * 60 * 1000;
 
   var host = (typeof location !== 'undefined' && location.hostname) || '';
   if (host === 'appassets.androidplatform.net') return;
@@ -37,9 +40,11 @@
 
   var state = loadState();
   var now = Date.now();
-  /* Already downloaded this exact APK version: do not ask again until the
-     APK version changes. */
-  if (state.downloadedVersion === APK_VERSION) return;
+  /* Downloaded this exact APK version recently: hide for 24 hours only, then
+     ask again (the app may have been deleted or the download cancelled). A
+     newer APK version never matches, so its banner shows at once. */
+  if (state.downloadedVersion === APK_VERSION && state.downloadedAt &&
+      now - Number(state.downloadedAt) < DOWNLOAD_HIDE_MS) return;
   /* Closed the banner for this version: hide for 3 days. A new APK version
      has a different dismissedVersion, so the banner shows again immediately. */
   if (state.dismissedVersion === APK_VERSION && state.dismissedAt &&
