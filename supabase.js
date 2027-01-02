@@ -12,6 +12,9 @@
   var BASE_KEY = 'gallayr_sync_base_v1';
   var PUBLIC_THEME_KEY = 'gallayr_public_theme_v1';
   var PROFILE_KEY = 'gallayr_profile_sync_v1';
+  var APP_VERSION = '2.0';
+  var DEVICE_KEY = 'gallayr_device_id_v1';
+  var PING_KEY = 'gallayr_app_ping_v1';
 
   window.SITE_BASE = '/';
   try {
@@ -209,6 +212,7 @@
       if (res && res.ok && res.token) {
         saveCloudSession(res);
         remove(CLOUD_CREDS_KEY);
+        pingApp(true);
         return local(CLOUD_SESSION_KEY);
       }
       if (res && res.ok === false) remove(CLOUD_CREDS_KEY);
@@ -237,6 +241,7 @@
       if (res && res.ok && res.token) {
         saveCloudSession(res);
         remove(CLOUD_CREDS_KEY);
+        pingApp(true);
         wakeSync();
         return true;
       }
@@ -258,6 +263,59 @@
         rpc('app_logout', { p_token: s.token }, { keepalive: true }).catch(function () {});
       } catch (e) { /* ignore */ }
     }
+  }
+
+  /* Android app install/usage ping (tracking only; never affects sync).
+     Runs only inside the Android WebView (where AndroidBridge exists) and
+     at most once per 30 minutes, plus once after login to attach the user. */
+  function isAppShell() {
+    return !!(typeof window !== 'undefined' && window.AndroidBridge &&
+      typeof window.AndroidBridge.saveFile === 'function');
+  }
+
+  function appDeviceId() {
+    var id = local(DEVICE_KEY);
+    if (typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id)) return id;
+    id = '';
+    try {
+      if (typeof crypto !== 'undefined' && crypto && typeof crypto.randomUUID === 'function') {
+        id = 'ga-' + crypto.randomUUID();
+      }
+    } catch (e) { id = ''; }
+    if (!id) {
+      id = 'ga-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) +
+        Math.random().toString(36).slice(2, 8);
+    }
+    id = String(id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    if (id.length < 8) id = 'ga-device-' + Math.random().toString(36).slice(2, 12);
+    save(DEVICE_KEY, id);
+    return id;
+  }
+
+  var pingBusy = false;
+  function pingApp(force) {
+    if (AUTOMATED || !isAppShell() || pingBusy || !networkUp()) return;
+    var id = appDeviceId();
+    if (!id) return;
+    var last = local(PING_KEY);
+    var now = Date.now();
+    var lastAt = last && isFinite(Number(last.at)) ? Number(last.at) : 0;
+    var lastVer = last ? String(last.version || '') : '';
+    if (!force && lastAt && now - lastAt < 30 * 60 * 1000 && lastVer === APP_VERSION) return;
+    pingBusy = true;
+    var sess = local(CLOUD_SESSION_KEY);
+    var token = sessionValid(sess) ? sess.token : null;
+    rpc('app_ping', {
+      p_device: id,
+      p_version: APP_VERSION,
+      p_platform: 'android',
+      p_token: token
+    }).then(function (res) {
+      pingBusy = false;
+      if (res && res.ok === true) save(PING_KEY, { at: now, version: APP_VERSION });
+    }, function () {
+      pingBusy = false;
+    });
   }
 
   /* The server rejected our stored token (expired/revoked): drop it and
@@ -1079,6 +1137,7 @@
       cache.school = local(SCHOOL_KEY);
       cache.taabuur = local(TAABUUR_KEY);
       booting = false;
+      pingApp(false);
     });
   }
 
@@ -1151,11 +1210,13 @@
         try { window.School.applyTheme((cache.school && cache.school.theme) || undefined); } catch (e) { /* ignore */ }
       }
       emitProfileChanged();
+      pingApp(false);
     });
   }
 
   function wakeSync() {
     if (booting || AUTOMATED) return;
+    pingApp(false);
     clearRetry();
     retryDelay = RETRY_MIN;
     if (!sessionValid(local(CLOUD_SESSION_KEY)) && local(CLOUD_CREDS_KEY)) {
@@ -1170,6 +1231,7 @@
 
   function resumeSync() {
     if (booting || AUTOMATED) return;
+    pingApp(false);
     wakeSync();
     pollTheme();
   }
@@ -1202,6 +1264,7 @@
       if (!res || !res.ok || !res.token) return false;
       saveCloudSession(res);
       remove(CLOUD_CREDS_KEY);
+      pingApp(true);
       return pull().then(function (state) {
         if (!state || !isObj(state.school)) return false;
         var cloudSchool = state.school;
@@ -1269,7 +1332,15 @@
     cloudLoginAndPull: cloudLoginAndPull,
     logout: cloudLogout,
     hasSession: function () { return sessionValid(local(CLOUD_SESSION_KEY)); },
-    hasPendingLogin: function () { return !!local(CLOUD_CREDS_KEY); }
+    hasPendingLogin: function () { return !!local(CLOUD_CREDS_KEY); },
+    appStats: function () {
+      var sess = local(CLOUD_SESSION_KEY);
+      if (!sessionValid(sess)) return Promise.resolve({ ok: false, error: 'unauthorized' });
+      return rpc('app_app_stats', { p_token: sess.token }).then(function (res) {
+        if (res && res.ok === false && res.error === 'unauthorized') handleAuthLost();
+        return res;
+      });
+    }
   };
 
   /* First launch on this device: start from the bundled snapshot of the real
@@ -1288,4 +1359,5 @@
   seedBaseline();
 
   boot();
+  pingApp(false);
 })();

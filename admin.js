@@ -27,7 +27,8 @@
     roundTab: 'setup',
     seasonSummaryId: null,
     xSearch: {},
-    modalSubmit: null
+    modalSubmit: null,
+    appUsersLoaded: false
   };
 
   /* ================= shell ================= */
@@ -1048,6 +1049,69 @@
   });
 
   /* ================= settings ================= */
+  var appUsersBusy = false;
+
+  function loadAppUsers(force) {
+    var list = $('appDevList');
+    if (!list) return;
+    if (state.appUsersLoaded && !force) return;
+    if (appUsersBusy) return;
+    if (!window.SupabaseSync || typeof SupabaseSync.appStats !== 'function') {
+      list.innerHTML = '<tr><td colspan="5" class="muted">App user stats are available after refreshing to the latest version.</td></tr>';
+      return;
+    }
+    appUsersBusy = true;
+    list.innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
+    SupabaseSync.appStats().then(function (res) {
+      appUsersBusy = false;
+      if (!res || res.ok !== true) {
+        list.innerHTML = '<tr><td colspan="5" class="muted">' +
+          (res && res.error === 'unauthorized' ? 'Sign in again to load app users.' : 'Could not load app users.') +
+          '</td></tr>';
+        return;
+      }
+      state.appUsersLoaded = true;
+      $('appDevTotal').textContent = res.total || 0;
+      $('appDev24').textContent = res.active24h || 0;
+      $('appDev7').textContent = res.active7d || 0;
+      $('appDev30').textContent = res.active30d || 0;
+      var versions = Array.isArray(res.versions) ? res.versions : [];
+      $('appDevVersionsSub').textContent = versions.length
+        ? versions.map(function (v) { return 'v' + (v.version || '?') + ': ' + (v.count || 0); }).join(' · ')
+        : 'No app opens yet';
+      var devices = Array.isArray(res.devices) ? res.devices : [];
+      list.innerHTML = devices.length ? devices.map(function (d) {
+        var id = String(d.deviceId || '');
+        var shortId = id.length > 10 ? '…' + id.slice(-8) : id;
+        var who = d.userName
+          ? UI.esc(d.userName) + (d.role ? ' <span class="muted">· ' + UI.esc(d.role) + '</span>' : '')
+          : '<span class="muted">Not signed in</span>';
+        var ts = d.lastSeenAt ? new Date(Number(d.lastSeenAt)).toISOString() : null;
+        var ver = 'v' + UI.esc(d.appVersion || '?') +
+          (d.installVersion && d.installVersion !== d.appVersion
+            ? ' <span class="muted">(first v' + UI.esc(d.installVersion) + ')</span>' : '');
+        return '<tr>' +
+          '<td><strong>' + (d.platform === 'android' ? 'Android' : UI.esc(d.platform || 'Device')) + '</strong> <span class="muted">' + UI.esc(shortId) + '</span></td>' +
+          '<td>' + ver + '</td>' +
+          '<td>' + (ts ? UI.esc(UI.timeAgo(ts)) : '—') + '</td>' +
+          '<td class="num">' + Number(d.openCount || 0) + '</td>' +
+          '<td>' + who + '</td>' +
+          '</tr>';
+      }).join('') : '<tr><td colspan="5" class="muted">No app devices yet — open the GALLAYR app while online and it will appear here.</td></tr>';
+    }).catch(function () {
+      appUsersBusy = false;
+      list.innerHTML = '<tr><td colspan="5" class="muted">Could not load app users. Check the Internet connection.</td></tr>';
+    });
+  }
+
+  var appUsersRefresh = $('appUsersRefresh');
+  if (appUsersRefresh) {
+    appUsersRefresh.addEventListener('click', function () {
+      state.appUsersLoaded = false;
+      loadAppUsers(true);
+    });
+  }
+
   function renderSettings() {
     var stats = School.stats();
     $('setStudents').textContent = stats.students;
@@ -1056,6 +1120,7 @@
     $('setAttendance').textContent = School.listAttendance({}).length;
     $('setClasses').textContent = School.classes().length;
     renderClassList();
+    loadAppUsers(false);
   }
 
   function renderClassList() {

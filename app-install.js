@@ -1,8 +1,14 @@
-/* GALLAYR School — "Install the Android app" banner for website visitors.
+/* GALLAYR School — "Install / Update the Android app" banner for website visitors.
    Hidden inside the Android app itself (appassets.androidplatform.net) and on
-   iOS. Dismiss hides it for 3 days; the APK is served from downloads/. */
+   iOS. Dismiss hides it for 3 days for the current APK version; downloading
+   hides it until a newer APK version is published. Bump APK_VERSION whenever
+   downloads/gallayr-school.apk is replaced, so the banner appears again. */
 (function () {
   'use strict';
+
+  var APK_VERSION = '2.0';
+  var STATE_KEY = 'gallayr_install_banner_v2';
+  var DISMISS_MS = 3 * 24 * 60 * 60 * 1000;
 
   var host = (typeof location !== 'undefined' && location.hostname) || '';
   if (host === 'appassets.androidplatform.net') return;
@@ -18,12 +24,32 @@
     if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return;
   } catch (e) { /* ignore */ }
 
-  var DISMISS_KEY = 'gallayr_install_banner_dismissed_v1';
-  var DISMISS_MS = 3 * 24 * 60 * 60 * 1000;
-  try {
-    var dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || 0);
-    if (dismissedAt && Date.now() - dismissedAt < DISMISS_MS) return;
-  } catch (e) { /* storage unavailable */ }
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STATE_KEY);
+      var s = raw ? JSON.parse(raw) : null;
+      return s && typeof s === 'object' ? s : {};
+    } catch (e) { return {}; }
+  }
+  function saveState(s) {
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+  }
+
+  var state = loadState();
+  var now = Date.now();
+  /* Already downloaded this exact APK version: do not ask again until the
+     APK version changes. */
+  if (state.downloadedVersion === APK_VERSION) return;
+  /* Closed the banner for this version: hide for 3 days. A new APK version
+     has a different dismissedVersion, so the banner shows again immediately. */
+  if (state.dismissedVersion === APK_VERSION && state.dismissedAt &&
+      now - Number(state.dismissedAt) < DISMISS_MS) return;
+
+  var seenOld = false;
+  [state.lastVersion, state.downloadedVersion, state.dismissedVersion].forEach(function (v) {
+    if (v && v !== APK_VERSION) seenOld = true;
+  });
+  var updating = seenOld;
 
   var base = '/';
   try {
@@ -31,8 +57,15 @@
       ((document.querySelector('script[src*="app-install.js"]') || {}).src) || '';
     if (src) base = new URL(src, location.href).pathname.replace(/[^/]*$/, '');
   } catch (e) { /* root base */ }
-  var apkUrl = base + 'downloads/gallayr-school.apk';
+  var apkUrl = base + 'downloads/gallayr-school.apk?v=' + encodeURIComponent(APK_VERSION);
   var logoUrl = base + 'logo.png';
+
+  function hideBanner() {
+    var existing = document.getElementById('gallayrInstallBanner');
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    document.body.classList.remove('gib-visible', 'gib-dash');
+    document.documentElement.style.removeProperty('--gib-h');
+  }
 
   function mount() {
     if (!document.body || document.getElementById('gallayrInstallBanner')) return;
@@ -74,7 +107,7 @@
     var bar = document.createElement('div');
     bar.id = 'gallayrInstallBanner';
     bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', 'Install GALLAYR School app');
+    bar.setAttribute('aria-label', updating ? 'Update GALLAYR School app' : 'Install GALLAYR School app');
 
     var logo = document.createElement('img');
     logo.className = 'gib-logo';
@@ -88,15 +121,19 @@
     title.className = 'gib-title';
     var titleFull = document.createElement('span');
     titleFull.className = 'gib-title-full';
-    titleFull.textContent = (isAndroid ? 'Install ' : 'Download ') + 'GALLAYR School app (APK)';
+    titleFull.textContent = (updating
+      ? (isAndroid ? 'Update ' : 'New update: ')
+      : (isAndroid ? 'Install ' : 'Download ')) +
+      'GALLAYR School app (APK v' + APK_VERSION + ')';
     var titleShort = document.createElement('span');
     titleShort.className = 'gib-title-short';
-    titleShort.textContent = 'GALLAYR School APK';
+    titleShort.textContent = updating ? 'Update GALLAYR APK' : 'GALLAYR APK v' + APK_VERSION;
     title.appendChild(titleFull);
     title.appendChild(titleShort);
     var sub = document.createElement('div');
     sub.className = 'gib-sub';
-    sub.textContent = 'Offline ayuu u shaqeeyaa · Xogta si otomaatig ah ayuu u cusboonaysiiyaa';
+    sub.textContent = 'Offline ayuu u shaqeeyaa · APK v' + APK_VERSION +
+      ' · Xogta si otomaatig ah ayuu u cusboonaysiiyaa';
     text.appendChild(title);
     text.appendChild(sub);
     bar.appendChild(text);
@@ -106,10 +143,13 @@
     link.href = apkUrl;
     link.setAttribute('download', 'GALLAYR-School.apk');
     link.setAttribute('type', 'application/vnd.android.package-archive');
-    link.textContent = isAndroid ? 'Install APK' : 'Download APK';
+    link.textContent = isAndroid ? (updating ? 'Update APK' : 'Install APK') : 'Download APK';
     link.addEventListener('click', function () {
       link.textContent = 'Downloading…';
-      window.setTimeout(function () { link.textContent = isAndroid ? 'Install APK' : 'Download APK'; }, 5000);
+      state.downloadedVersion = APK_VERSION;
+      state.downloadedAt = Date.now();
+      saveState(state);
+      window.setTimeout(hideBanner, 1800);
     });
     bar.appendChild(link);
 
@@ -119,10 +159,10 @@
     close.setAttribute('aria-label', 'Close');
     close.innerHTML = '&times;';
     close.addEventListener('click', function () {
-      try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch (e) { /* ignore */ }
-      if (bar.parentNode) bar.parentNode.removeChild(bar);
-      document.body.classList.remove('gib-visible', 'gib-dash');
-      document.documentElement.style.removeProperty('--gib-h');
+      state.dismissedVersion = APK_VERSION;
+      state.dismissedAt = Date.now();
+      saveState(state);
+      hideBanner();
     });
     bar.appendChild(close);
 
@@ -136,6 +176,9 @@
     };
     syncHeight();
     window.addEventListener('resize', syncHeight);
+
+    state.lastVersion = APK_VERSION;
+    saveState(state);
   }
 
   if (document.body) mount();
